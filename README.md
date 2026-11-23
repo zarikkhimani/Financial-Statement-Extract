@@ -34,12 +34,14 @@ Earlier income-statement testing verified 1,174 recovered amounts and 52 improve
 exports. The table-completeness repairs preserve those number and period fixes.
 See the [income-statement changes](docs/INCOME_PERIOD_REGRESSION.md) for details.
 
-The latest full-collection check covered all 217 prepared runs, and all 739 tests
-passed. The reviewed outputs are now the reference for future regression checks;
-older outputs that lose the repaired rows or ending balances are rejected.
-Four known extraction failures, three excluded PDFs and other unresolved cases
-remain. See the [table-completeness changes](docs/TABLE_COMPLETENESS_REGRESSION.md)
-for details.
+The latest full-collection acceptance covered all 217 prepared runs, and all
+815 tests passed. The 213 previously successful exports retain their protected
+content and layout. Four former failures now produce reviewed partial workbooks
+with explicit unresolved sections. The active local reference preserves these
+recoveries together with the earlier repaired rows, ending balances and period
+columns. Three excluded PDFs and other unresolved cases remain. See the
+[partial-recovery release record](docs/PARTIAL_RECOVERY_RELEASE.md) and the
+[earlier table-completeness changes](docs/TABLE_COMPLETENESS_REGRESSION.md).
 
 ## Start here
 
@@ -173,6 +175,14 @@ To select PDF pages manually:
 
 Run `.\.venv\Scripts\financial-extract.exe --help` to view all available options.
 
+Completed extraction returns exit `0`. An explicitly partial workbook returns
+exit `3`, keeps the workbook path on stdout, and lists unresolved sections on
+stderr. The desktop and existing workbook `Review` sheet also identify partial
+output. PDF schedule candidates that disagree at the same row coordinates now
+produce partial output: affected schedule pages remain in the raw method sheets,
+and unaffected statements and schedule pages are exported. Other extraction
+errors still propagate. See [partial outcomes](docs/PARTIAL_EXTRACTION.md).
+
 ## Python use
 
 The supported Python API is intentionally small:
@@ -186,6 +196,7 @@ result, workbook_path = extract_filing(
 )
 
 print(workbook_path)
+print(result.status)
 print(result.statements.keys())
 ```
 

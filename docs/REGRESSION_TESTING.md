@@ -126,9 +126,12 @@ review assertion, not an automated certification of the PDF.
 ## Existing defects and limits
 
 An unchanged known defect is not a new regression and is not an accuracy pass.
-The four existing extraction failures and the reviewed Phase 3 cases remain
-visible. Fixes to known defects still produce explicit differences requiring
-source review, so those defects cannot conceal a new change nearby.
+The historical Phase 3 baseline retains its four extraction failures. The active
+partial-recovery reference records those four runs as reviewed partial workbooks,
+with unresolved sections still visible. Reviewed Phase 3 cases remain part of
+the history. Fixes to known defects still produce explicit differences requiring
+source review, so those defects cannot conceal a new change nearby. See the
+[current release record](PARTIAL_RECOVERY_RELEASE.md).
 
 The gate protects finished financial statement and schedule sheets. Diagnostic
 raw-method cell values are not numerically compared, although workbook rules

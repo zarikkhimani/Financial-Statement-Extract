@@ -91,7 +91,7 @@ def verified_attempts(session, plan, entries):
         require(attempt is not None, f"Missing or interrupted latest attempt: {run_id}")
         receipt = gate.read_json(attempt / "receipt.json")
         require(not receipt["infrastructure_error"], f"Infrastructure failure: {run_id}")
-        require(receipt["status"] in {"completed", "failed"}, f"Unverified outcome: {run_id}")
+        require(receipt["status"] in {"completed", "partial", "failed"}, f"Unverified outcome: {run_id}")
         attempts[run_id] = attempt
     return attempts
 
@@ -126,6 +126,7 @@ def copy_candidate(output, attempts):
             count = numeric_cells(workbook, len(payload["statements"]))
         gate.write_json(target / "result.json", record)
         rows.append({"run_id": run_id, "status": record["status"], "entity": record["job"]["entity"],
+                     "partial_issues": record.get("partial_issues", []),
                      "numeric_storage_cells": count, "statement_count": len(payload["statements"]) if payload else 0,
                      "elapsed_seconds": receipt["elapsed_seconds"], "attempt": str(attempt),
                      "receipt_sha256": gate.sha(attempt / "receipt.json"),
@@ -304,14 +305,17 @@ def execute(args):
         by_run = {r["run_id"]: r for r in report["runs"]}
         for row in records:
             events = by_run[row["run_id"]]["events"]
-            row["outcome"] = ("unverified" if row["status"] != "completed" else
+            row["outcome"] = ("unverified" if row["status"] not in {"completed", "partial"} else
                               "worse_or_unreviewed" if any(e["severity"] in {"block", "error"} for e in events) else
+                              "partial_reviewed" if row["status"] == "partial" and any(e["severity"] == "reviewed_change" for e in events) else
+                              "partial_unchanged" if row["status"] == "partial" else
                               "reviewed_change" if any(e["severity"] == "reviewed_change" for e in events) else "unchanged")
         code = report["exit_code"] or (0 if successful_checks else 2)
         result = {"schema_version": 1, "created_utc": runner.utc(), "status": "accepted" if code == 0 else "not_accepted",
                   "exit_code": code, "scope": "entire_collection", "runs_compared": len(records),
                   "source_pdfs_accounted_for": len(inputs), "prepared_pdf_count": len({e['job']['input_sha256'] for e in entries.values()}),
                   "input_exceptions": report["input_exceptions"], "known_failures_unchanged": report["known_failures_unchanged"],
+                  "partial_runs": report["partial_runs"],
                   "outcomes": dict(Counter(r["outcome"] for r in records)), "event_counts": report["event_counts"],
                   "numeric_storage_cells": sum(r["numeric_storage_cells"] for r in records),
                   "worker_seconds": round(sum(r["elapsed_seconds"] for r in records), 3),
@@ -326,6 +330,7 @@ def execute(args):
         (output / "ACCEPTANCE.md").write_text(
             f"# Local collection acceptance\n\nStatus: **{result['status']}**. All {len(records)} prepared runs compared.\n\n"
             f"PDFs accounted for: {len(inputs)}. Outcomes: {result['outcomes']}. Events: {report['event_counts']}.\n\n"
+            f"Partial exports: {result['partial_runs']}. Reviewed partial exports remain incomplete.\n\n"
             f"Saved numeric cells: {result['numeric_storage_cells']} (includes numeric headings; not an accuracy percentage). "
             f"Worker time: {result['worker_seconds']} seconds summed across concurrent jobs. "
             "Manual cleanup time was not measured.\n\n"

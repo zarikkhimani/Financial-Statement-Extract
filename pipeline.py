@@ -297,13 +297,44 @@ def extract_pdf_to_workbook(
     from financial_statement_extract.income_periods import prepare_income_parser_rows
     parser_rows = prepare_income_parser_rows(path, parser_rows)
     statements, parsed_cells, parser_issues, unmapped = parse_financial_statements(parser_rows)
-    statement_tables, layout_issues = organize_source_tables(raw_table_cells, parser_rows, statements, page_plan)
+    partial_issues = []
+    statement_tables, layout_issues = organize_source_tables(
+        raw_table_cells, parser_rows, statements, page_plan, partial_issues=partial_issues)
+    if partial_issues:
+        # The schedule is represented only by retained source grids after a
+        # conflict. Keep all raw text/cells, but withhold its text-derived values.
+        parsed_cells = [row for row in parsed_cells if row.get("statement_type") != "ScheduleOfInvestments"]
+        unmapped = [row for row in unmapped if row.get("statement_type") != "ScheduleOfInvestments"]
     from financial_statement_extract.balance_layout import recover_pdf_balance_tables
     statement_tables, balance_issues = recover_pdf_balance_tables(path, statement_tables, statements, page_plan)
     layout_issues.extend(balance_issues)
     from financial_statement_extract.equity_layout import recover_pdf_equity_tables
     statement_tables, equity_issues = recover_pdf_equity_tables(path, statement_tables, statements, page_plan)
     layout_issues.extend(equity_issues)
+    spacing_recovery = None
+    if not auto_mode and not statements:
+        # Run after all existing statement recoveries, including geometry-only
+        # results. Previously usable exports never enter this retry.
+        from financial_statement_extract.statement_spacing import prepare_statement_spacing_recovery
+        spacing_recovery = prepare_statement_spacing_recovery(path, raw_text_rows, raw_table_cells, page_plan)
+        if spacing_recovery is not None:
+            parser_rows = prepare_income_parser_rows(path, spacing_recovery.rows)
+            page_plan = spacing_recovery.plan
+            statements, parsed_cells, parser_issues, unmapped = parse_financial_statements(parser_rows)
+            partial_issues.extend(spacing_recovery.partial_issues)
+            layout_cells = [row for row in raw_table_cells if row.get("source_page") in spacing_recovery.recovered_pages]
+            statement_tables, layout_issues = organize_source_tables(
+                layout_cells, parser_rows, statements, page_plan, partial_issues=partial_issues)
+            table_audit.extend(spacing_recovery.audit)
+            statement_tables, balance_issues = recover_pdf_balance_tables(path, statement_tables, statements, page_plan)
+            layout_issues.extend(balance_issues)
+            statement_tables, equity_issues = recover_pdf_equity_tables(path, statement_tables, statements, page_plan)
+            layout_issues.extend(equity_issues)
+    if spacing_recovery is not None:
+        from financial_statement_extract.statement_spacing import audit_recovered_balance
+        spacing_audit, spacing_partial = audit_recovered_balance(spacing_recovery, statements)
+        layout_issues.extend(spacing_audit)
+        partial_issues.extend(spacing_partial)
     # More tokens alone can still produce a less usable grid (for example a
     # lattice cell containing an entire period). Change raw candidate preference
     # only after the complete statement display has passed source recovery.
@@ -311,6 +342,9 @@ def extract_pdf_to_workbook(
     completeness_pages = {t["source_page"] for t in statement_tables
                           if t.get("flavor") in {"equity_geometry", "cash_flow_text"}
                           and t["source_page"] in fallback_pages}
+    if spacing_recovery is not None:
+        # This retry changes parser whitespace only, not raw candidate selection.
+        completeness_pages = set()
     selection_issues = preserve_complete_candidates(raw_table_cells, raw_text_rows, completeness_pages)
     if selection_issues:
         normalized_table_cells = normalize_selected_cells(raw_table_cells)
@@ -367,6 +401,7 @@ def extract_pdf_to_workbook(
         experimental_normalized_table_cells=experimental_normalized,
         experimental_audit_rows=experimental_audit,
         pymupdf_comparison=pymupdf_comparison,
+        partial_issues=partial_issues,
     )
 
     from financial_statement_extract.workbook_validation import audit_selected_page_coverage

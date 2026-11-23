@@ -262,6 +262,156 @@ def test_recovery_requires_source_review(corpus):
     assert "RECOVERED_RUN_REQUIRES_SOURCE_REVIEW" in {e["code"] for e in events(report)}
 
 
+def partial_candidate(corpus, key=RUN):
+    directory = corpus[1] / key
+    result = gate.read_json(directory / "result.json")
+    original = gate.read_json(corpus[1] / RUN / "result.json")
+    if key != RUN:
+        shutil.copy2(corpus[1] / RUN / "workbook.xlsx", directory / "workbook.xlsx")
+        shutil.copy2(corpus[1] / RUN / "extraction.json.gz", directory / "extraction.json.gz")
+    issues = [dict(code="overlap", section="Schedule of Investments", detail="Conflicting values retained in raw data",
+                   pages=[3], table_ids=["a", "b"])]
+    result.update(status="partial", partial_issues=issues, process_exit_code=3, selected_pages=[2, 3],
+                  workbook=str(directory / "workbook.xlsx"), workbook_sha256=original["workbook_sha256"])
+    payload = gate.read_json(directory / "extraction.json.gz")
+    payload["partial_issues"] = issues
+    record(directory, payload, "extraction.json.gz")
+    record(directory, result)
+    return directory
+
+
+def decisions_for(corpus, report):
+    return {"baseline_manifest_sha256": corpus[2], "accepted_changes": [
+        {"issue_id": e["issue_id"], "reason": "Synthetic source review",
+         "source_evidence": "Synthetic pages 2-3; unresolved schedule preserved"}
+        for e in events(report) if e["severity"] == "block"]}
+
+
+def test_completed_to_partial_blocks_even_when_values_match_and_cannot_be_waived(corpus):
+    partial_candidate(corpus)
+    report = compare(corpus)
+    assert report["exit_code"] == 1 and report["partial_runs"] == 1
+    assert {e["code"] for e in events(report)} == {"COMPLETED_RUN_BECAME_PARTIAL"}
+    with pytest.raises(gate.EvidenceError, match="non-waivable"):
+        compare(corpus, decisions=decisions_for(corpus, report))
+
+
+def test_partial_status_does_not_skip_numeric_or_layout_checks(corpus):
+    partial_candidate(corpus)
+    mutate_book(corpus, change_cell("D9", 1))
+    report = compare(corpus)
+    assert {"COMPLETED_RUN_BECAME_PARTIAL", "ROW_VALUES_OR_FIELDS_CHANGED"} <= {e["code"] for e in events(report)}
+    mutate_book(corpus, lambda book: setattr(book.worksheets[0], "freeze_panes", "D9"))
+    assert compare(corpus)["exit_code"] == 2
+
+
+def test_failed_to_partial_requires_source_review_and_keeps_partial_status(corpus):
+    directory = partial_candidate(corpus, FAILURE)
+    report = compare(corpus)
+    assert report["exit_code"] == 1 and report["partial_runs"] == 1
+    assert {e["code"] for e in events(report)} == {"RECOVERED_RUN_REQUIRES_SOURCE_REVIEW"}
+    accepted = compare(corpus, decisions=decisions_for(corpus, report))
+    assert accepted["exit_code"] == 0 and accepted["partial_runs"] == 1
+    assert gate.read_json(directory / "result.json")["status"] == "partial"
+    assert "compared_partial" in gate.markdown(accepted)
+    payload = gate.read_json(directory / "extraction.json.gz")
+    payload["partial_issues"][0]["detail"] = "Changed unresolved scope"
+    record(directory, payload, "extraction.json.gz")
+    result = gate.read_json(directory / "result.json")
+    result["partial_issues"] = payload["partial_issues"]
+    record(directory, result)
+    with pytest.raises(gate.EvidenceError, match="stale"):
+        compare(corpus, decisions=decisions_for(corpus, report))
+
+
+def test_partial_recovery_review_is_bound_to_the_saved_raw_evidence(corpus):
+    directory = partial_candidate(corpus, FAILURE)
+    reviewed = decisions_for(corpus, compare(corpus))
+    path = directory / "workbook.xlsx"
+    book = load_workbook(path)
+    book["Raw Table Data"]["D5"] = 999
+    book.save(path)
+    book.close()
+    result = gate.read_json(directory / "result.json")
+    result["workbook_sha256"] = gate.sha(path)
+    record(directory, result)
+    with pytest.raises(gate.EvidenceError, match="stale"):
+        compare(corpus, decisions=reviewed)
+
+
+@pytest.mark.parametrize("problem", ["missing_issues", "completed_with_issues", "wrong_exit", "payload_mismatch",
+                                      "missing_workbook", "missing_section", "outside_pages", "bool_page"])
+def test_partial_evidence_must_be_complete_and_consistent(corpus, problem):
+    directory = partial_candidate(corpus)
+    result = gate.read_json(directory / "result.json")
+    payload = gate.read_json(directory / "extraction.json.gz")
+    if problem == "missing_issues":
+        result["partial_issues"] = payload["partial_issues"] = []
+    elif problem == "completed_with_issues":
+        result.update(status="completed", process_exit_code=0)
+    elif problem == "wrong_exit":
+        result["process_exit_code"] = 0
+    elif problem == "payload_mismatch":
+        payload["partial_issues"][0]["detail"] = "Different unresolved section"
+    elif problem == "missing_workbook":
+        (directory / "workbook.xlsx").unlink()
+    else:
+        key, value = {"missing_section": ("section", ""), "outside_pages": ("pages", [4]),
+                      "bool_page": ("pages", [True])}[problem]
+        result["partial_issues"][0][key] = payload["partial_issues"][0][key] = value
+    record(directory, result)
+    record(directory, payload, "extraction.json.gz")
+    assert compare(corpus)["exit_code"] == 2
+
+
+def test_partial_baseline_retains_status_and_requires_review_to_clear_issues(corpus):
+    directory = partial_candidate(corpus)
+    baseline = corpus[0]
+    for name in ("result.json", "extraction.json.gz"):
+        shutil.copy2(directory / name, baseline / RUN / name)
+    index = gate.read_json(baseline / "baseline-index.json")
+    index["runs"][0]["run"] = gate.read_json(baseline / RUN / "result.json")
+    record(baseline, index, "baseline-index.json")
+    updated = (baseline, corpus[1], reseal(baseline))
+    report = compare(updated)
+    assert report["exit_code"] == 0 and report["partial_runs"] == 1
+    assert report["known_failures_unchanged"] == 1
+    result = gate.read_json(directory / "result.json")
+    payload = gate.read_json(directory / "extraction.json.gz")
+    result.update(status="completed", process_exit_code=0, partial_issues=[])
+    payload["partial_issues"] = []
+    record(directory, result)
+    record(directory, payload, "extraction.json.gz")
+    changed = compare(updated)
+    assert changed["exit_code"] == 1
+    assert {e["code"] for e in events(changed)} == {"PARTIAL_RUN_COMPLETED_REQUIRES_SOURCE_REVIEW"}
+
+
+def test_capture_records_partial_output_and_process_exit(corpus, tmp_path, monkeypatch):
+    from models import PartialExtractionIssue, StatementPagePlan
+    from test_partial_results import result as make_result
+    import financial_statement_extract
+
+    extracted = make_result()
+    extracted.page_plan = StatementPagePlan("source.pdf", "manual", (2, 3), (2, 3), (2, 3), ())
+    extracted.partial_issues.append(PartialExtractionIssue("overlap", "Schedule", "Unresolved source rows", (3,)))
+
+    def extract(_source, *, output_dir, **_options):
+        path = output_dir / "workbook.xlsx"
+        make_book(path)
+        return extracted, path
+
+    monkeypatch.setattr(financial_statement_extract, "extract_filing", extract)
+    candidate = tmp_path / "fresh-capture"
+    assert gate.capture(corpus[0], RUN, candidate, corpus[2]) == 3
+    record = gate.read_json(candidate / RUN / "result.json")
+    assert record["status"] == "partial" and record["process_exit_code"] == 3
+    assert record["partial_issues"][0]["pages"] == [3]
+    saved, payload, path = gate.run_files(candidate, RUN)
+    assert saved == record and path.is_file()
+    assert payload["page_plan"]["selected_pages"] == [2, 3]
+
+
 def test_approval_is_bound_to_exact_values_and_does_not_waive_future_changes(corpus):
     mutate_book(corpus, change_cell("D9", 1251))
     first = compare(corpus)

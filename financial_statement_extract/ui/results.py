@@ -33,7 +33,8 @@ def summarize_result(result) -> ResultSummary:
             statements.append((table.get("source_title") or "Source table (title unavailable)",
                                "Not parsed", "Source grid · review workbook"))
     checks = []
-    for origin, rows in (("Financial", result.financial_audit_rows), ("Extraction", result.extraction_audit_rows)):
+    for origin, rows in (("Extraction", result.partial_review_rows()),
+                         ("Financial", result.financial_audit_rows), ("Extraction", result.extraction_audit_rows)):
         for row in rows:
             checks.append((str(row.get("Status") or "UNKNOWN"), str(row.get("Check") or "Unnamed check"),
                            f"{origin} · {row.get('Scope') or 'Document'}", str(row.get("Detail") or "")))
@@ -43,7 +44,7 @@ def summarize_result(result) -> ResultSummary:
     counts = Counter(row[0].upper() for row in checks)
     warnings = counts["WARN"]
     failures = counts["FAIL"] + counts["ERROR"]
-    not_tested = sum(count for status, count in counts.items() if status not in {"PASS", "INFO", "WARN", "FAIL", "ERROR"})
+    not_tested = sum(count for status, count in counts.items() if status not in {"PASS", "INFO", "WARN", "FAIL", "ERROR", "PARTIAL"})
     review = bool(warnings or failures or not_tested or not result.financial_audit_rows or not result.statements)
     overview = (f"{len(result.statements)} parsed statements · {counts['PASS']} passed · "
                 f"{warnings} warnings · {failures} failed · {not_tested} not tested/unknown")
@@ -65,6 +66,10 @@ def summarize_result(result) -> ResultSummary:
     elif completeness == 'NOT_TESTED':
         headline = "Workbook saved · balance-sheet completeness unverified"
         overview += ". Balance-sheet completeness could not be established; review against the source."
+    if result.status == "partial":
+        headline = "Partial workbook saved · review required"
+        overview += f". {counts['PARTIAL']} unresolved sections listed in Checks; this is a partial export."
+        review = True
     return ResultSummary(tuple(statements), tuple(checks), pages,
                          headline,
                          overview, review)

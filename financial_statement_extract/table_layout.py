@@ -12,7 +12,7 @@ import pandas as pd
 
 from normalization import parse_numeric_token
 from structure import DATE_RE, detect_statement_heading_type, detect_statement_unit_note, infer_company_name
-from financial_statement_extract.schedule_layout import merge_overlapping_schedule_tables
+from financial_statement_extract.schedule_layout import merge_overlapping_schedule_tables, recover_overlapping_schedule_tables
 from financial_statement_extract.cash_flow_layout import recover_cash_flow_tables
 
 
@@ -124,7 +124,7 @@ def covered_pages(cells: list[dict], text_rows: list[dict]) -> set[int]:
 
 
 def organize_source_tables(cells: list[dict], text_rows: list[dict], statements: dict,
-                          page_plan=None) -> tuple[list[dict], list[dict]]:
+                          page_plan=None, *, partial_issues=None) -> tuple[list[dict], list[dict]]:
     """Attach source grids to frames without replacing analytical IDs/RawItem."""
     blocks, issues = [], []
     by_page = {p.page: p for p in page_plan.pages} if page_plan else {}
@@ -174,7 +174,16 @@ def organize_source_tables(cells: list[dict], text_rows: list[dict], statements:
         if not grid_has_data(block):
             continue
         blocks.append(block)
-    blocks, overlap_issues = merge_overlapping_schedule_tables(blocks)
+    if partial_issues is None:
+        blocks, overlap_issues = merge_overlapping_schedule_tables(blocks)
+    else:
+        blocks, overlap_issues, recovered = recover_overlapping_schedule_tables(blocks)
+        partial_issues.extend(recovered)
+        if recovered:
+            # Text rows can span PDF page boundaries. Rebuild the schedule from
+            # retained source grids so an excluded page cannot reappear through
+            # a parsed-text fallback, including when every schedule grid is gone.
+            statements.pop("ScheduleOfInvestments", None)
     issues.extend(overlap_issues)
     blocks, cash_issues = recover_cash_flow_tables(blocks, text_rows, page_plan)
     issues.extend(cash_issues)

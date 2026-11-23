@@ -618,6 +618,7 @@ def write_extraction_workbook(
     *,
     allow_nonlocal_paths: bool = False,
 ) -> Path:
+    partial_rows = result.partial_review_rows()
     output = ensure_unique_filename(
         normalize_path(output_path, allow_nonlocal_paths=allow_nonlocal_paths)
     )
@@ -697,7 +698,7 @@ def write_extraction_workbook(
                 writer.sheets["PyMuPDF Review"] = comparison_sheet
                 _write_review_checks(writer.book, comparison_sheet, result.pymupdf_comparison["audit_rows"])
 
-        review_rows = list(result.financial_audit_rows)
+        review_rows = partial_rows + list(result.financial_audit_rows)
         review_rows.extend(row for row in result.extraction_audit_rows + result.experimental_audit_rows
                            + result.pymupdf_comparison.get("audit_rows", [])
                            if row.get("Status") not in {"PASS", "INFO"}
@@ -727,7 +728,7 @@ def _write_review_checks(workbook, sheet, rows):
     """Expose failed, untested and successful checks without touching statements."""
     from collections import Counter
     rows = list({tuple(str(row.get(k, "")) for k in ("Status", "Check", "Scope", "Detail")): row for row in rows}.values())
-    severity = {"ERROR": 0, "FAIL": 1, "WARN": 2, "NOT_TESTED": 3, "PASS": 4, "INFO": 5}
+    severity = {"PARTIAL": 0, "ERROR": 0, "FAIL": 1, "WARN": 2, "NOT_TESTED": 3, "PASS": 4, "INFO": 5}
     rows.sort(key=lambda row: severity.get(row.get("Status"), 3))
     counts = Counter(row.get("Status", "UNKNOWN") for row in rows)
     base = {"text_wrap": True, "valign": "top", "font_size": 11}
@@ -745,10 +746,13 @@ def _write_review_checks(workbook, sheet, rows):
     completeness = balance_completeness_status(rows)
     title = {"FAIL": "Workbook checks — INCOMPLETE BALANCE SHEET",
              "NOT_TESTED": "Workbook checks — balance-sheet completeness unverified"}.get(completeness, "Workbook checks")
+    if counts["PARTIAL"]:
+        title = "PARTIAL EXPORT; source review required"
     _write_spanned_literal(sheet, TOP_BLANK_ROWS, 0, TOP_BLANK_ROWS, 3, title, heading)
     _write_spanned_literal(sheet, TOP_BLANK_ROWS + 1, 0, TOP_BLANK_ROWS + 1, 3,
-                   f"{counts['FAIL'] + counts['ERROR']} failed  |  {counts['WARN']} warnings  |  "
-                   f"{sum(v for k, v in counts.items() if k not in {'PASS', 'INFO', 'WARN', 'FAIL', 'ERROR'})} not tested/unknown  |  {counts['PASS']} passed", summary)
+                   (f"{counts['PARTIAL']} unresolved sections  |  " if counts['PARTIAL'] else "")
+                   + f"{counts['FAIL'] + counts['ERROR']} failed  |  {counts['WARN']} warnings  |  "
+                   f"{sum(v for k, v in counts.items() if k not in {'PASS', 'INFO', 'WARN', 'FAIL', 'ERROR', 'PARTIAL'})} not tested/unknown  |  {counts['PASS']} passed", summary)
     _write_spanned_literal(sheet, TOP_BLANK_ROWS + 2, 0, TOP_BLANK_ROWS + 2, 3, "Pass applies only to the named check. Matching totals do not prove that every source row was extracted. Not tested means no conclusion was reached.", summary)
     sheet.set_row(TOP_BLANK_ROWS, 27)
     sheet.set_row(TOP_BLANK_ROWS + 1, 23)

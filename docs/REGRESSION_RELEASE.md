@@ -19,7 +19,7 @@ pytest, CLI startup, source/wheel builds, a built-wheel smoke check, and
 `git diff --check`. Source code, tests and documentation must remain unchanged
 during these checks. Neither Git commits nor remote publication are performed.
 
-The acceptance reference includes the Phase 6 corrections. Returning a corrected
+The acceptance reference includes the earlier Phase 6 corrections. Returning a corrected
 negative number to the old split text is a regression without needing to carry
 the earlier review decisions into every run.
 
@@ -27,6 +27,13 @@ The table-completeness reference also protects recovered later rows and ending
 balances. Its promotion and rollback evidence are in
 `outputs/regression-table-completeness-phase6/`. Keep using the active reference
 file; prior correction decisions are already incorporated into that baseline.
+
+The partial-recovery Phase 7 reference builds on those corrections and retains
+213 completed exports plus four explicitly partial recoveries. Its artifacts are
+in `outputs/partial-recovery-phase7-20261122/approved-baseline/`. Earlier baselines
+remain intact. Use the active reference without replaying historical review
+decisions; those decisions are bound to their original baseline and artifacts.
+See the [release record and rollback procedure](PARTIAL_RECOVERY_RELEASE.md).
 
 ## Resume or reuse matching evidence
 
@@ -56,6 +63,22 @@ session. Changed tests or documentation require new acceptance checks.
 The checker also verifies excluded PDFs against the input inventory. Every PDF
 must have prepared jobs or a recorded input exception. Known extraction failures
 remain unverified outcomes, even when unchanged.
+
+Partial exports are verified workbook outcomes with explicit unresolved sections,
+not worker infrastructure failures. They retain status `partial` in run records,
+comparison reports and acceptance reports. `--resume` reuses matching partial
+attempts; the underlying runner's `--retry-failed` option retries them too.
+
+A previously completed export becoming partial always blocks acceptance and
+cannot be waived by a review decision. A previously failed job producing a
+workbook requires source review, including when the workbook is partial. Review
+of a recovered partial workbook is bound to its exact saved workbook, parsed
+content and unresolved issues. A changed artifact requires fresh review.
+
+An approved partial export remains partial in any promoted reference. Removing
+its partial status or changing its unresolved scope also requires review.
+Ordinary numeric, label, period, unit, coverage and workbook-rule checks still
+apply. See the [partial outcome contract](PARTIAL_EXTRACTION.md).
 
 ## Intentional correction and reference update
 
@@ -88,7 +111,8 @@ interruption returns 130. `ACCEPTANCE.md`, `acceptance.json`, `comparison.json`,
 the check logs and built distributions are saved in the new output directory.
 
 Results separate unchanged runs, reviewed changes, worse/unreviewed changes,
-and unverified outcomes. Numeric storage counts include numeric headings and
+unverified outcomes, `partial_reviewed` and `partial_unchanged`. Partial exports
+are counted separately and remain incomplete after review. Numeric storage counts include numeric headings and
 are not source-accuracy percentages. Core and expanded scopes overlap. Worker
 seconds are summed across concurrent jobs. Manual cleanup time is reported as
 unmeasured, not zero.

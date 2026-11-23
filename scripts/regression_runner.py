@@ -242,7 +242,7 @@ def finish_attempt(task, plan, entry, *, infrastructure_error=None):
     directory = gate.contained(attempt / "capture", run_id)
     try:
         result, _, _ = gate.run_files(attempt / "capture", run_id)
-        expected = 0 if result["status"] == "completed" else 1
+        expected = 0 if result["status"] == "completed" else 3 if result["status"] == "partial" else 1
         if code != expected:
             raise gate.EvidenceError(f"Worker exit {code} disagrees with result status {result['status']}")
     except (OSError, ValueError, KeyError, TypeError) as error:

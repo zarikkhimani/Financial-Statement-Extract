@@ -5,6 +5,17 @@ from copy import deepcopy
 import math
 import re
 
+from models import PartialExtractionIssue
+
+
+class ScheduleOverlapConflict(ValueError):
+    """Selected PDF schedule candidates disagree at the same row coordinates."""
+
+    def __init__(self, page: int, first_id: str, second_id: str):
+        self.page = page
+        super().__init__(f"Conflicting overlapping schedule tables on page {page}: "
+                         f"{first_id} and {second_id}. No values were chosen.")
+
 
 def _bounds(value):
     return (isinstance(value, (list, tuple)) and len(value) == 2
@@ -88,8 +99,7 @@ def merge_overlapping_schedule_tables(tables):
                 if hits:
                     j = hits[0]
                     if _row_key(row) != _row_key(prior["rows"][j]):
-                        raise ValueError(f"Conflicting overlapping schedule tables on page {table['source_page']}: "
-                                         f"{prior['table_id']} and {table['table_id']}. No values were chosen.")
+                        raise ScheduleOverlapConflict(table['source_page'], prior['table_id'], table['table_id'])
                     matches.append((i, j))
             if not matches:
                 continue
@@ -119,6 +129,39 @@ def merge_overlapping_schedule_tables(tables):
             table = merged
         result.append(table)
     return sorted(result, key=lambda t: (t.get("source_page") or 0, t.get("source_order") or 0)), issues
+
+
+def recover_overlapping_schedule_tables(tables):
+    """Quarantine conflicting schedule pages while preserving the strict merger.
+
+    Only the identified same-position content conflict is recoverable. Every
+    original candidate remains in the caller's raw records, and no candidate on
+    an affected schedule page is selected for the formatted statement. Other
+    statement types on the same page remain eligible. Unrelated errors propagate.
+    """
+    remaining, partial = tables, []
+    while True:
+        try:
+            merged, issues = merge_overlapping_schedule_tables(remaining)
+        except ScheduleOverlapConflict as error:
+            affected_page = error.page
+
+            def affected(table):
+                return (table.get("statement_type") == "ScheduleOfInvestments"
+                        and table.get("source_page") == affected_page)
+
+            excluded = [table for table in remaining if affected(table)]
+            if not excluded:
+                raise  # Do not retry a conflict whose scope cannot be isolated.
+            remaining = [table for table in remaining if not affected(table)]
+            partial.append(PartialExtractionIssue(
+                code="schedule_overlap", section="Schedule of Investments", pages=(error.page,),
+                table_ids=tuple(dict.fromkeys(table["table_id"] for table in excluded)),
+                detail=f"{error} All schedule grids on this page are excluded from the formatted schedule. "
+                       "Original candidates remain in the raw method sheets. Schedule text mappings are withheld; "
+                       "unaffected schedule pages remain as source grids."))
+        else:
+            return merged, issues, partial
 
 
 def schedule_display_grid(table):

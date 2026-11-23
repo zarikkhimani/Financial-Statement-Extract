@@ -21,7 +21,7 @@ def harness(corpus, tmp_path, monkeypatch):
     worker = tmp_path / "fake_capture.py"
     worker.write_text('''
 from pathlib import Path
-import hashlib, json, os, shutil, sys, time
+import gzip, hashlib, json, os, shutil, sys, time
 baseline, capture, key = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
 if os.environ.get("RUNNER_TEST_MODE") == "hang":
     time.sleep(30)
@@ -30,6 +30,12 @@ if os.environ.get("RUNNER_TEST_MODE") == "crash":
 target = capture / key
 shutil.copytree(baseline / key, target)
 result = json.loads((target / "result.json").read_text())
+mode = os.environ.get("RUNNER_TEST_MODE")
+if mode == "recover_partial" and key.startswith("full/"):
+    for name in ("workbook.xlsx", "extraction.json.gz"):
+        shutil.copy2(baseline / "core/sample-1" / name, target / name)
+    original = json.loads((baseline / "core/sample-1/result.json").read_text())
+    result.update(status="completed", workbook_sha256=original["workbook_sha256"], selected_pages=[2, 3], process_exit_code=0)
 if result["status"] == "completed":
     path = target / "workbook.xlsx"
     result["workbook"] = str(path)
@@ -40,9 +46,17 @@ if result["status"] == "completed":
         book.save(path)
         book.close()
         result["workbook_sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    if mode in {"partial", "partial_wrong_exit"} or (mode == "recover_partial" and key.startswith("full/")):
+        issues = [dict(code="overlap", section="Schedule", detail="Unresolved source candidates", pages=[3], table_ids=[])]
+        result.update(status="partial", process_exit_code=3, partial_issues=issues)
+        with gzip.open(target / "extraction.json.gz", "rt", encoding="utf-8") as handle:
+            payload = json.load(handle)
+        payload["partial_issues"] = issues
+        with gzip.open(target / "extraction.json.gz", "wt", encoding="utf-8") as handle:
+            json.dump(payload, handle)
 (target / "result.json").write_text(json.dumps(result))
 print("Finished synthetic capture", flush=True)
-raise SystemExit(0 if result["status"] == "completed" else 1)
+raise SystemExit(0 if mode == "partial_wrong_exit" else result["process_exit_code"])
 ''', encoding="utf-8")
     monkeypatch.setattr(runner, "command_for", lambda session, plan, key, attempt: [
         sys.executable, str(worker), str(corpus[0]), str(attempt / "capture"), key])
@@ -71,6 +85,29 @@ def test_full_run_and_resume_reuses_both_successes_and_known_failures(harness):
     assert first["report_directory"] != second["report_directory"]
     assert receipts == {str(p): gate.sha(p) for p in session.glob("attempts/*/*/*/receipt.json")}
     assert Path(first["report_directory"]).is_dir()
+
+
+def test_partial_worker_is_preserved_and_resumed_without_becoming_success(harness, monkeypatch):
+    session, args = harness
+    monkeypatch.setenv("RUNNER_TEST_MODE", "partial")
+    assert runner.main(args) == 1
+    summary = gate.read_json(session / "latest-report.json")
+    assert summary["status_counts"] == {"partial": 1, "failed": 1}
+    assert summary["infrastructure_errors"] == 0
+    receipt = gate.read_json(attempts(session, CORE)[0])
+    assert receipt["process_exit_code"] == 3 and receipt["status"] == "partial"
+    assert runner.main(["--session", str(session), "--resume"]) == 1
+    assert len(attempts(session, CORE)) == 1
+    assert gate.read_json(session / "latest-report.json")["execution"]["launched_runs"] == 0
+
+
+def test_partial_worker_zero_exit_is_an_infrastructure_error(harness, monkeypatch):
+    session, args = harness
+    monkeypatch.setenv("RUNNER_TEST_MODE", "partial_wrong_exit")
+    assert runner.main(args) == 2
+    receipt = gate.read_json(attempts(session, CORE)[0])
+    assert receipt["status"] == "process_failed"
+    assert "disagrees" in receipt["infrastructure_error"]
 
 
 def test_bounded_run_is_incomplete_then_resumes(harness):

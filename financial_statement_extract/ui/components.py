@@ -44,6 +44,11 @@ class WorkspaceVariables:
 def render_summary(status, result, output):
     status.delete("1.0", tk.END)
     status.insert(tk.END, f"Saved workbook: {output}\n\n")
+    if result.status == "partial":
+        status.insert(tk.END, "PARTIAL EXPORT: Source review required.\n")
+        for row in result.partial_review_rows():
+            status.insert(tk.END, f"  {row['Scope']}: {row['Detail']}\n")
+        status.insert(tk.END, "\n")
     selected_pages = result.metadata.get("pages_selected")
     if selected_pages:
         status.insert(tk.END, f"Source pages: {selected_pages}\n\n")

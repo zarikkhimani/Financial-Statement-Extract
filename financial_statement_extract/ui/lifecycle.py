@@ -19,6 +19,7 @@ class JobPhase(str, Enum):
     READY = "READY"
     RUNNING = "RUNNING"
     SUCCEEDED = "SUCCEEDED"
+    PARTIAL = "PARTIAL"
     ERROR = "ERROR"
 
 
@@ -92,10 +93,10 @@ class JobLifecycle:
         self.awaiting_review = False
         self.phase = JobPhase.READY if draft.input_path.strip() else JobPhase.EMPTY
 
-    def succeed(self):
+    def succeed(self, *, partial: bool = False):
         self._require_running()
         self.awaiting_review = False
-        self.phase = JobPhase.SUCCEEDED
+        self.phase = JobPhase.PARTIAL if partial else JobPhase.SUCCEEDED
 
     def fail(self, message: str):
         self._require_running()

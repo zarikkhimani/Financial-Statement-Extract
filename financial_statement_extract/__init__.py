@@ -2,10 +2,11 @@
 
 from financial_statement_extract.api import extract_filing, extract_to_excel
 from financial_statement_extract.progress import ExtractionStage, ProgressEvent
-from models import ExtractionResult, PageSelectionReviewRequired, StatementPage, StatementPagePlan
+from models import ExtractionResult, PageSelectionReviewRequired, PartialExtractionIssue, StatementPage, StatementPagePlan
 
 __all__ = [
     "ExtractionResult", "PageSelectionReviewRequired", "StatementPage", "StatementPagePlan",
+    "PartialExtractionIssue",
     "extract_filing", "extract_to_excel",
     "ExtractionStage", "ProgressEvent",
 ]

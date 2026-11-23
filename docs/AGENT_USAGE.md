@@ -87,16 +87,18 @@ Supply metadata from the user's instructions or the filing. Leave uncertain
 fields unspecified rather than guessing. Metadata affects document context and
 output naming; it does not establish that extracted values are correct.
 
-On success, the CLI prints the workbook path and exits with code `0`. Preserve
-that returned path: the filename is derived from the filing and metadata, and
-existing filenames receive a numeric suffix. Repeated runs can create additional
-workbooks.
+On completed extraction, the CLI prints the workbook path and exits with code
+`0`. An explicitly partial extraction also prints the saved workbook path, but
+exits with code `3` and identifies unresolved sections on stderr. Preserve the
+returned path: the filename is derived from the filing and metadata, and existing
+filenames receive a numeric suffix. Repeated runs can create additional workbooks.
 
 Page-review requests, input-validation errors, and file-system errors exit with
 code `2` and a message on stderr. Other exceptions may produce a traceback.
 Capture the exit code and error message, and follow the recovery guidance below.
-A successful exit confirms workbook creation; financial and extraction findings
-must still be inspected.
+Exit `0` confirms workbook creation; financial and extraction findings must still
+be inspected. Exit `3` must be reported as partial. The PDF pipeline supports
+scoped schedule-overlap recovery; see [partial extraction](PARTIAL_EXTRACTION.md).
 
 ## PDF page selection
 
@@ -153,10 +155,12 @@ except PageSelectionReviewRequired as exc:
     raise  # Review the plan before retrying with an explicit page_policy.
 
 print("Workbook:", workbook_path)
+print("Extraction status:", result.status)
 print("Selected PDF pages:", result.metadata.get("pages_selected", "Not applicable"))
 print("Statements:", list(result.statements))
 
 audit_groups = (
+    ("Partial extraction", result.partial_review_rows()),
     ("Financial", result.financial_audit_rows),
     ("Extraction", result.extraction_audit_rows),
     ("Experimental", result.experimental_audit_rows),
@@ -190,6 +194,8 @@ The returned result provides the following inspection points:
 
 | Attribute | Content |
 | --- | --- |
+| `status` | `completed` or `partial`; failures raise an exception. This describes execution, not source accuracy. |
+| `partial_issues` | Explicit unresolved sections, reasons, affected PDF pages and source table IDs. Empty for completed extraction. |
 | `metadata` | Source information, generation details, and PDF page-selection settings where applicable. |
 | `statements` | A mapping of statement types to pandas DataFrames. |
 | `page_plan` | PDF selection, page classifications, evidence, and warnings; `None` for HTML. |
@@ -211,6 +217,7 @@ use `Status`, `Check`, `Scope`, and `Detail` fields.
 
 | Status | Interpretation |
 | --- | --- |
+| `PARTIAL` | An explicitly unresolved section. The workbook is partial even if other checks pass. |
 | `PASS` | The stated check passed within its defined scope. |
 | `INFO` | Context or an extraction metric. |
 | `WARN` | A condition requires review. |
@@ -242,6 +249,9 @@ blank margins.
 
 | Condition | Response |
 | --- | --- |
+| Partial result (`result.status == "partial"` or CLI exit `3`) | Preserve the saved workbook and report every unresolved section and affected page. Review against the source; do not describe it as completed or retry without addressing the cause. |
+| Conflicting overlapping PDF schedule candidates | A partial workbook excludes all schedule grids on each affected page from the formatted schedule. Original candidates remain in raw method sheets. Schedule text mappings are withheld; unaffected statements and schedule grids remain available. Review the excluded pages before using a complete schedule. |
+| No statements because PDF heading words are joined | Explicit page selection can trigger verified whitespace-only recovery after the original extraction produces no statements. Unclassified pages remain raw only; incomplete recovered balance grids are partial. Report all partial issues and review the restored statements against the source. |
 | Installation or import failure | Check the interpreter and project environment, then resolve the reported dependency error before extraction. |
 | Missing file or unsupported input | Confirm the local path and supported extension. A web address is not a filing path. |
 | Auto detection finds no statements | Inspect the PDF and retry with the relevant explicit page numbers. |
@@ -269,6 +279,7 @@ warnings; amounts, signs, periods, units and row associations remain protected.
 Return the exact workbook path and a concise account of the extraction scope:
 
 - Source filing and selected PDF pages, or HTML input type.
+- Extraction status, including explicit partial issues and affected pages.
 - Statements found and reporting periods observed.
 - Outstanding failures, warnings, and checks that were not performed, with
   experimental findings identified separately.

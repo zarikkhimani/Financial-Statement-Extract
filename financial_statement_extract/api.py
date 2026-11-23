@@ -36,6 +36,11 @@ def extract_filing(
     ``compare_pymupdf`` adds independent PDF grids and diagnostics when the
     optional ``pymupdf`` extra is installed. Baseline statements and financial
     checks retain their existing extractors. HTML input rejects this option.
+
+    The returned result.status is "completed" or "partial". Partial output has
+    explicit result.partial_issues identifying unresolved sections and pages.
+    Failure raises an exception; neither a saved workbook nor "completed"
+    certifies source accuracy. Recovery is not inferred from audit warnings.
     """
     from pipeline import extract_filing_to_workbook
 

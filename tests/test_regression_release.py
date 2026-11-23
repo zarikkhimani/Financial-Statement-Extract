@@ -74,6 +74,42 @@ def test_acceptance_requires_complete_evidence_and_reports_limits(project):
     assert not (project["root"] / "regression-reference.json").exists()
 
 
+def test_partial_downgrade_cannot_be_accepted_or_promoted(project, monkeypatch):
+    monkeypatch.setenv("RUNNER_TEST_MODE", "partial")
+    assert runner.main(project["capture_args"]) == 1
+    target = project["root"] / "outputs/rejected"
+    assert release.main(project["args"] + ["--promote-to", str(target), "--reason", "Synthetic"]) == 1
+    result = gate.read_json(project["output"] / "acceptance.json")
+    assert result["partial_runs"] == 1 and result["outcomes"]["worse_or_unreviewed"] == 1
+    assert result["checks"] == [] and not target.exists()
+
+
+def test_reviewed_recovery_promotes_as_partial_and_stays_distinct(project, monkeypatch):
+    monkeypatch.setenv("RUNNER_TEST_MODE", "recover_partial")
+    assert runner.main(project["capture_args"]) == 1
+    summary = gate.read_json(project["session"] / "latest-report.json")
+    report = gate.read_json(Path(summary["report_directory"]) / "comparison.json")
+    events = [e for r in report["runs"] for e in r["events"]]
+    assert [e["code"] for e in events] == ["RECOVERED_RUN_REQUIRES_SOURCE_REVIEW"]
+    decisions = project["root"] / "review.json"
+    gate.write_json(decisions, {"baseline_manifest_sha256": project["sha"], "accepted_changes": [
+        {"issue_id": events[0]["issue_id"], "reason": "Synthetic partial output reviewed",
+         "source_evidence": "Synthetic page 3 unresolved schedule; no values chosen"}]})
+    target = project["root"] / "outputs/approved-partial"
+    assert release.main(project["args"] + ["--decisions", str(decisions), "--promote-to", str(target),
+                                          "--reason", "Reviewed partial result"]) == 0
+    result = gate.read_json(project["output"] / "acceptance.json")
+    assert result["outcomes"] == {"unchanged": 1, "partial_reviewed": 1}
+    assert result["partial_runs"] == 1 and result["accuracy_certified"] is False
+    assert gate.read_json(target / "full/sample-1/result.json")["status"] == "partial"
+    identity = gate.compare_collection(target, target, expected_sha=gate.sha(target / "manifest.json"))
+    assert identity["exit_code"] == 0 and identity["partial_runs"] == 1
+    assert result["public_release_authorized"] is False
+    assert result["collection_execution"] == {"launched_runs": 0, "reused_runs": 2, "complete": True}
+    assert [c["name"] for c in result["checks"]] == ["dependencies", "lint", "tests", "cli", "build", "diff"]
+    assert not (project["root"] / "regression-reference.json").exists()
+
+
 @pytest.mark.parametrize("problem", ["partial", "interrupted", "missing", "corrupt", "code", "environment", "input", "excluded_input"])
 def test_invalid_evidence_cannot_be_accepted(project, monkeypatch, problem):
     capture(project)

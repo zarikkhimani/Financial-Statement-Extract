@@ -26,6 +26,7 @@ def test_missing_optional_dependency_fails_with_installation_guidance(monkeypatc
 
 
 def test_optional_comparison_is_forwarded_only_when_requested(monkeypatch):
+    from types import SimpleNamespace
     import pipeline
     from financial_statement_extract import extract_filing
     from financial_statement_extract.cli import main
@@ -33,7 +34,7 @@ def test_optional_comparison_is_forwarded_only_when_requested(monkeypatch):
     calls = []
     def runner(*args, **kwargs):
         calls.append(kwargs)
-        return None, Path("example.xlsx")
+        return SimpleNamespace(status="completed"), Path("example.xlsx")
     monkeypatch.setattr(pipeline, "extract_filing_to_workbook", runner)
     extract_filing("example.pdf")
     extract_filing("example.pdf", compare_pymupdf=True)

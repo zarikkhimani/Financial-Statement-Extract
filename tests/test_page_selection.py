@@ -134,6 +134,7 @@ def test_pipeline_sends_only_resolved_pages_to_tables(tmp_path, monkeypatch, pol
 
 
 def test_cli_review_is_actionable_and_exact_policy_is_forwarded(monkeypatch, capsys):
+    from types import SimpleNamespace
     from financial_statement_extract import cli
 
     plan = build_page_plan("filing.pdf", [], list(range(1, 14)), "manual")
@@ -143,7 +144,7 @@ def test_cli_review_is_actionable_and_exact_policy_is_forwarded(monkeypatch, cap
         calls.append(kwargs["page_policy"])
         if kwargs["page_policy"] == "review":
             raise PageSelectionReviewRequired(plan)
-        return None, "output.xlsx"
+        return SimpleNamespace(status="completed"), "output.xlsx"
 
     monkeypatch.setattr(cli, "extract_filing", extract)
     with pytest.raises(SystemExit) as error:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from collections.abc import Sequence
 
 from financial_statement_extract.api import extract_filing
@@ -50,7 +51,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if value
     }
     try:
-        _, output = extract_filing(
+        result, output = extract_filing(
             args.input_path,
             pages=args.pages,
             metadata=metadata,
@@ -60,6 +61,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             table_strategy=args.table_strategy,
             **({"compare_pymupdf": True} if args.compare_pymupdf else {}),
         )
+        status = result.status
     except PageSelectionReviewRequired as exc:
         from extractors import format_page_numbers
         suggestion = format_page_numbers(list(exc.plan.suggested_pages))
@@ -68,4 +70,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (OSError, ValueError) as exc:
         parser.exit(2, f"error: {exc}\n")
     print(output)
+    if status == "partial":
+        print("PARTIAL: Workbook saved with unresolved sections; source review required.", file=sys.stderr)
+        for row in result.partial_review_rows():
+            print(f"{row['Scope']}: {row['Detail']}", file=sys.stderr)
+        return 3
     return 0

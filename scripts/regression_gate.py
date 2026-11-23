@@ -109,7 +109,7 @@ def verify_baseline(folder, expected_sha=PHASE3_SHA256):
         for name in ("result.json",):
             if f"{key}/{name}" not in paths:
                 raise EvidenceError(f"Unsealed run artifact: {key}/{name}")
-        if entry["run"]["status"] == "completed":
+        if entry["run"]["status"] in {"completed", "partial"}:
             required = [f"{key}/extraction.json.gz", f"{key}/{Path(entry['run']['workbook']).name}"]
             if any(name not in paths for name in required):
                 raise EvidenceError(f"Unsealed completed run: {key}")
@@ -281,20 +281,44 @@ def compare_snapshots(run_id, before, after):
     return changes
 
 
+def partial_issues(result, payload):
+    """Validate the serialized outcome independently of the production parser."""
+    issues = payload.get("partial_issues", [])
+    if not isinstance(issues, list) or issues != result.get("partial_issues", []):
+        raise EvidenceError("Partial issues disagree between the run record and extraction payload")
+    for issue in issues:
+        if not isinstance(issue, dict) or set(issue) != {"code", "section", "detail", "pages", "table_ids"}:
+            raise EvidenceError("Invalid partial issue record")
+        if any(not isinstance(issue[key], str) or not issue[key].strip() for key in ("code", "section", "detail")):
+            raise EvidenceError("Partial issue requires a code, section and detail")
+        pages, tables = issue["pages"], issue["table_ids"]
+        if (not isinstance(pages, list) or not pages or any(type(p) is not int or p < 1 for p in pages)
+                or len(set(pages)) != len(pages) or not set(pages) <= set(result.get("selected_pages") or [])):
+            raise EvidenceError("Partial issue pages must identify affected selected PDF pages")
+        if (not isinstance(tables, list) or any(not isinstance(t, str) or not t.strip() for t in tables)
+                or len(set(tables)) != len(tables)):
+            raise EvidenceError("Invalid partial issue table IDs")
+    if (result["status"] == "partial") != bool(issues):
+        raise EvidenceError("Run status disagrees with its partial issues")
+    return issues
+
+
 def run_files(root, run_id, *, baseline=False):
     directory = contained(root, run_id)
     result = read_json(directory / "result.json")
     payload, path = None, None
-    if result["status"] == "completed":
+    if result["status"] in {"completed", "partial"}:
         recorded = Path(result["workbook"])
         path = directory / recorded.name if baseline else recorded.resolve()
         if not path.is_relative_to(directory.resolve()) or not path.is_file():
             raise EvidenceError("Candidate workbook must exist inside its own run directory; stale external paths are rejected")
         if sha(path) != result["workbook_sha256"]:
             raise EvidenceError("Workbook hash does not match its result record")
-        if result.get("process_exit_code", 0) != 0:
-            raise EvidenceError("Completed run has a nonzero process exit code")
+        expected_code = 3 if result["status"] == "partial" else 0
+        if result.get("process_exit_code", 0) != expected_code:
+            raise EvidenceError("Workbook outcome disagrees with its process exit code")
         payload = read_json(directory / "extraction.json.gz")
+        partial_issues(result, payload)
         if not isinstance(payload.get("statements"), dict) or not payload["statements"]:
             raise EvidenceError("Completed run has no statement metadata")
         plan = payload.get("page_plan") or {}
@@ -322,25 +346,41 @@ def compare_run(baseline, candidate, run_id, entry, source_hashes):
         raise EvidenceError("Actual source PDF hash differs from the baseline")
     if after.get("pages") != before.get("pages"):
         events.append(event(run_id, "REQUESTED_PAGES_CHANGED", "request", before.get("pages"), after.get("pages")))
-    if after["status"] != "completed":
+    workbook_states = {"completed", "partial"}
+    if after["status"] not in workbook_states:
         old_failure = {k: before.get(k) for k in ("status", "error_type", "error")}
         new_failure = {k: after.get(k) for k in ("status", "error_type", "error")}
-        if before["status"] != "completed" and old_failure == new_failure:
+        if before["status"] not in workbook_states and old_failure == new_failure:
             return {"run_id": run_id, "status": "known_failure_unchanged", "events": events, "statements_compared": 0}
         events.append(event(run_id, "NEW_OR_CHANGED_RUN_FAILURE", "execution", old_failure, new_failure))
-    elif before["status"] != "completed":
+    elif before["status"] not in workbook_states:
         snapshot = workbook_snapshot(new_path, new_payload)
+        recovered = {"status": after["status"], "content_sha256": digest(snapshot),
+                     "partial_issues": after.get("partial_issues", [])}
+        if after["status"] == "partial":
+            # Review covers the preserved raw evidence as well as parsed statements.
+            recovered["workbook_sha256"] = after["workbook_sha256"]
         events.append(event(run_id, "RECOVERED_RUN_REQUIRES_SOURCE_REVIEW", "execution", before["status"],
-                            {"status": "completed", "content_sha256": digest(snapshot)}))
+                            recovered))
         if snapshot["layout"]:
             events.append(event(run_id, "WORKBOOK_RULE_VIOLATION", "workbook", [], snapshot["layout"], severity="error"))
     else:
+        if before["status"] == "completed" and after["status"] == "partial":
+            events.append(event(run_id, "COMPLETED_RUN_BECAME_PARTIAL", "execution", "completed",
+                                {"status": "partial", "partial_issues": after["partial_issues"]}))
+        elif before["status"] == "partial" and after["status"] == "completed":
+            events.append(event(run_id, "PARTIAL_RUN_COMPLETED_REQUIRES_SOURCE_REVIEW", "execution",
+                                before["partial_issues"], "completed"))
+        elif before.get("partial_issues", []) != after.get("partial_issues", []):
+            events.append(event(run_id, "PARTIAL_SCOPE_CHANGED", "execution",
+                                before.get("partial_issues", []), after.get("partial_issues", [])))
         if before["selected_pages"] != after["selected_pages"]:
             events.append(event(run_id, "SELECTED_PAGES_CHANGED", "pages", before["selected_pages"], after["selected_pages"]))
         old = workbook_snapshot(old_path, old_payload)
         new = old if old_path == new_path and old_payload == new_payload else workbook_snapshot(new_path, new_payload)
         events.extend(compare_snapshots(run_id, old, new))
-    return {"run_id": run_id, "status": "compared", "events": events,
+    return {"run_id": run_id, "status": "compared_partial" if after["status"] == "partial" else "compared", "events": events,
+            "extraction_status": after["status"], "partial_issues": after.get("partial_issues", []),
             "statements_compared": len(old_payload["statements"]) if old_payload and new_payload else 0,
             "candidate_workbook_sha256": after.get("workbook_sha256")}
 
@@ -380,7 +420,8 @@ def compare_collection(baseline, candidate, *, expected_sha=PHASE3_SHA256, selec
                 raise EvidenceError("Duplicate review decision")
             accepted[identifier] = decision
     events = [e for result in results for e in result["events"]]
-    eligible = {e["issue_id"] for e in events if e["severity"] == "block"}
+    eligible = {e["issue_id"] for e in events if e["severity"] == "block"
+                and e["code"] != "COMPLETED_RUN_BECAME_PARTIAL"}
     if accepted.keys() - eligible:
         raise EvidenceError("Review decisions contain stale, unknown or non-waivable issues")
     for item in events:
@@ -396,6 +437,7 @@ def compare_collection(baseline, candidate, *, expected_sha=PHASE3_SHA256, selec
             "all_baseline_runs": len(entries), "unselected_runs": len(entries) - len(selection),
             "input_exceptions": index["summary"].get("input_exceptions", []),
             "baseline_known_cases": known_cases, "known_failures_unchanged": sum(r["status"] == "known_failure_unchanged" for r in results),
+            "partial_runs": sum(r.get("extraction_status") == "partial" for r in results),
             "event_counts": dict(counts), "exit_code": exit_code,
             "verdict": "INVALID_EVIDENCE" if exit_code == 2 else "CHANGES_REQUIRE_REVIEW" if exit_code == 1 else "NO_UNREVIEWED_REGRESSIONS",
             "accuracy_certified": False, "runs": results,
@@ -408,6 +450,7 @@ def markdown(report):
              f'Unselected runs: {report["unselected_runs"]}.', "",
              f'Known run failures unchanged: {report["known_failures_unchanged"]}. '
              f'Events: {json.dumps(report["event_counts"], sort_keys=True)}.', "",
+             f'Partial exports: {report["partial_runs"]}. Partial output remains incomplete even after source review.', "",
              "This measures changes from the observed baseline. Existing defects remain visible; numerical accuracy is not certified.", ""]
     if report["self_comparison"]:
         lines += ["This is a baseline identity control, not a fresh extraction test.", ""]
@@ -468,14 +511,17 @@ def capture(baseline, run_id, candidate, expected_sha=PHASE3_SHA256):
             progress=lambda e: print(f"{e.stage.value}: {e.detail}", flush=True),
         )
         write_json(directory / "extraction.json.gz", serialize(vars(extraction)))
-        result.update(status="completed", workbook=str(workbook.resolve()), workbook_sha256=sha(workbook),
-                      selected_pages=list(extraction.page_plan.selected_pages), input_sha256=job["input_sha256"], process_exit_code=0)
+        status = extraction.status
+        result.update(status=status, partial_issues=serialize(extraction.partial_issues),
+                      workbook=str(workbook.resolve()), workbook_sha256=sha(workbook),
+                      selected_pages=list(extraction.page_plan.selected_pages), input_sha256=job["input_sha256"],
+                      process_exit_code=3 if status == "partial" else 0)
     except Exception as error:
         result.update(status="failed", error_type=type(error).__name__, error=str(error), traceback=traceback.format_exc(), process_exit_code=1)
         traceback.print_exc()
     result["finished_utc"] = datetime.now(timezone.utc).isoformat()
     write_json(directory / "result.json", result)
-    return 0 if result["status"] == "completed" else 1
+    return result["process_exit_code"]
 
 
 def main(argv=None):

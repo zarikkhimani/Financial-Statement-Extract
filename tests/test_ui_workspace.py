@@ -54,6 +54,34 @@ def unexpected_runner(*_args):
     raise AssertionError("This interaction should not start extraction")
 
 
+def test_partial_result_has_distinct_lifecycle_and_openable_output(make_workspace, tmp_path):
+    from models import PartialExtractionIssue
+
+    result = ExtractionResult({}, [], [], [], [], {}, [], [], [],
+                              partial_issues=[PartialExtractionIssue("overlap", "Schedule of Investments",
+                                                                     "Unresolved source candidates", (3,))])
+    output = tmp_path / "partial.xlsx"
+    app, dialogs = make_workspace(lambda *_args: (result, output))
+    source = tmp_path / "filing.pdf"
+    source.write_bytes(b"Synthetic source, not parsed")
+    app._set_pdf_path(source)
+    app.pdf_run_button.invoke()
+    app.controller.worker.join(5)
+    app._poll_queue()
+    assert app.lifecycle.phase is JobPhase.PARTIAL
+    assert app.results.headline.get() == "Partial workbook saved · review required"
+    assert app.pdf_run_button.cget("text") == "Open workbook"
+    assert app.result_action.cget("text") == "Extract again"
+    assert app.results.output.get() == str(output)
+    assert app.results.notebook.index(app.results.notebook.select()) == 1
+    assert "PARTIAL EXPORT" in app.pdf_status.get("1.0", "end")
+    assert "PDF pages 3" in app.pdf_status.get("1.0", "end")
+    assert "Partial workbook" in app.shell.status_text.get()
+    app.lifecycle.sync_draft(app.state)
+    assert app.lifecycle.phase is JobPhase.PARTIAL
+    assert not dialogs
+
+
 def test_native_fields_and_drop_update_draft_without_starting_work(make_workspace, tmp_path):
     app, dialogs = make_workspace(unexpected_runner)
     assert app.root.title() == "Financial Statement Extract"

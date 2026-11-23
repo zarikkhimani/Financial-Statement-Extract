@@ -136,7 +136,7 @@ class FinancialExtractorApp:
         if self._job_active:
             label = "Review pages…" if self.lifecycle.awaiting_review else "Extracting…"
             self.shell.set_primary_action(label, self._start_pdf_extraction, enabled=False, reason=reason)
-        elif self.lifecycle.phase is JobPhase.SUCCEEDED and self._result_output is not None:
+        elif self.lifecycle.phase in {JobPhase.SUCCEEDED, JobPhase.PARTIAL} and self._result_output is not None:
             self.shell.set_primary_action("Open workbook", self._open_workbook)
         elif not source:
             self.shell.set_primary_action("Choose filing", self._choose_pdf)
@@ -146,7 +146,7 @@ class FinancialExtractorApp:
         self.result_action.pack_forget()
         self.folder_button.pack_forget()
         if self._has_result and not self._job_active:
-            primary_open = self.lifecycle.phase is JobPhase.SUCCEEDED
+            primary_open = self.lifecycle.phase in {JobPhase.SUCCEEDED, JobPhase.PARTIAL}
             self.result_action.configure(text="Extract again" if primary_open else "Open workbook",
                                          command=self._start_pdf_extraction if primary_open else self._open_workbook)
             self.result_action.state(["!disabled"])
@@ -298,7 +298,7 @@ class FinancialExtractorApp:
                         self.results.note.insert(tk.END, text + "\n\nSetup edits apply to the next run. Keep this window open until completion.")
                 elif event[0] == "pdf_success":
                     _, result, output = event
-                    self.lifecycle.succeed()
+                    self.lifecycle.succeed(partial=result.status == "partial")
                     self._baseline = self.lifecycle.submitted_draft
                     self._baseline_metadata = self.lifecycle.request.metadata
                     self._has_result = True
