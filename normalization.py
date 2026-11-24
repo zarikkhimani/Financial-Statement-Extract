@@ -9,6 +9,14 @@ DASH_TOKENS = {"-", "\u2013", "\u2014", "\u2212"}
 NA_TOKENS = {"n/a", "na", "n.a.", "n.a", "not applicable"}
 NM_TOKENS = {"nm", "n.m.", "n.m", "not meaningful"}
 CURRENCY_SYMBOLS = "$€£¥"
+# Tokenization keeps punctuation intact. Only the parser decides whether a value is usable.
+SOURCE_NUMBER_BODY = r"[.,]?\d[\d.,]*"
+_GROUPED_NUMBER = re.compile(r"[+-]?\s*\d{1,3}(?:,\d{3})+(?:\.\d+)?(?:[eE][+-]?\d+)?")
+# A space can group thousands in one amount. Separate printed amounts in a
+# table cell do not establish a single amount with unsupported separators.
+_NUMBER_LIKE = re.compile(
+    r"[+-]?\s*(?:(?=[.,]*\d)[\d.,]+|\d{1,3}(?: \d{3})+(?:[.,]\d+)?)(?:[eE][+-]?\d+)?"
+)
 
 
 def normalize_financial_text(value: object) -> str:
@@ -28,7 +36,8 @@ def _decimal_precision(text: str) -> Optional[int]:
 
 def parse_numeric_token(value: object) -> ParsedToken:
     raw = "" if value is None else str(value)
-    text = normalize_financial_text(value)
+    normalized = normalize_financial_text(value)
+    text = normalized
 
     if text == "":
         return ParsedToken(raw, text, None, "BLANK")
@@ -64,11 +73,14 @@ def parse_numeric_token(value: object) -> ParsedToken:
     if is_percent or is_ratio:
         text = text[:-1].strip()
 
-    text = text.replace(",", "").replace(" ", "")
     text = text.replace("\u2212", "-")
+    if ("," in text or text.count(".") > 1) and not _GROUPED_NUMBER.fullmatch(text):
+        return ParsedToken(raw, normalized, None, "PARSE_ERROR", currency, is_percent, is_ratio,
+                           unsupported_separators=bool(_NUMBER_LIKE.fullmatch(text)))
+    text = text.replace(",", "").replace(" ", "")
 
     if text in DASH_TOKENS:
-        return ParsedToken(raw, normalize_financial_text(value), None, "DASH", currency, is_percent, is_ratio)
+        return ParsedToken(raw, normalized, None, "DASH", currency, is_percent, is_ratio)
 
     try:
         number = float(text)
@@ -78,7 +90,7 @@ def parse_numeric_token(value: object) -> ParsedToken:
             number /= 100.0
         return ParsedToken(
             raw_text=raw,
-            normalized_text=normalize_financial_text(value),
+            normalized_text=normalized,
             value=number,
             status="NUMERIC",
             currency=currency,
@@ -87,7 +99,7 @@ def parse_numeric_token(value: object) -> ParsedToken:
             precision=_decimal_precision(text),
         )
     except ValueError:
-        return ParsedToken(raw, normalize_financial_text(value), None, "PARSE_ERROR", currency, is_percent, is_ratio)
+        return ParsedToken(raw, normalized, None, "PARSE_ERROR", currency, is_percent, is_ratio)
 
 
 def classify_unit_note(text: str) -> dict:

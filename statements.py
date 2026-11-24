@@ -1,13 +1,17 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
+from itertools import takewhile
 from typing import Iterable
 
 import pandas as pd
 
-from config import SECTION_HINTS
+from config import EPS_HEADING, SECTION_HINTS
+from financial_statement_extract.fund_balances import dated_balance_roles, fund_source_blocks, is_dated_net_assets
 from mapper import map_concept
-from normalization import normalize_financial_text, parse_numeric_token
+from models import MappingResult, ParsedToken
+from normalization import SOURCE_NUMBER_BODY, normalize_financial_text, parse_numeric_token
 from structure import (
     DATE_RE,
     detect_partners_capital_value_headers,
@@ -22,19 +26,19 @@ from structure import (
 )
 
 # Source tokens only. Dashes remain missing-status tokens rather than zeros.
-VALUE_TOKEN = r"(?:[$€£¥]\s*)?(?:\(\s*[-+]?\d[\d,]*(?:\.\d+)?\s*\)|[-+]?\d[\d,]*(?:\.\d+)?%?|[-+]?\d[\d,]*(?:\.\d+)?x|N/?A|N\.A\.?|NM|N\.M\.?|-|\u2013|\u2014|\u2212)"
+_SIGNED_AMOUNT = rf"[-+\u2212]?{SOURCE_NUMBER_BODY}(?:%|[xX])?"
+VALUE_TOKEN = (rf"(?:[$€£¥]\s*)?(?:\(\s*(?:[$€£¥]\s*)?{_SIGNED_AMOUNT}\s*\)|{_SIGNED_AMOUNT}"
+               r"|N/?A|N\.A\.?|NM|N\.M\.?|-|\u2013|\u2014|\u2212)")
 
 BOUNDARY_ONLY_STATEMENT_TYPES = frozenset({"StockholdersEquityStatement"})
 
 
-def _is_structural_header(text: str) -> bool:
+def _is_structural_header(text: str, *, following_text: str = "") -> bool:
     normalized = normalize_financial_text(text)
     cleaned = normalized.upper().rstrip(":")
     if normalized.endswith(":") and not re.search(r"\d", normalized):
         return True
-    if cleaned in SECTION_HINTS:
-        return True
-    if cleaned in {"PER COMMON SHARE DATA", "PER SHARE DATA"}:
+    if cleaned in SECTION_HINTS or EPS_HEADING.fullmatch(cleaned):
         return True
     if any(cleaned.startswith(prefix) for prefix in (
         "CASH FLOWS FROM OPERATING ACTIVITIES",
@@ -53,8 +57,9 @@ def _is_structural_header(text: str) -> bool:
         return True
     if cleaned.startswith("NET INCOME") and "PER COMMON SHARE" in cleaned and "SHAREHOLDER" in cleaned:
         return True
-    if cleaned.startswith("TOTAL WEIGHTED AVERAGE COMMON SHARES") and "OUTSTANDING" in cleaned:
-        return True
+    if re.fullmatch(r"(?:TOTAL )?WEIGHTED[ -]AVERAGE (?:NUMBER OF )?(?:COMMON |ORDINARY )?SHARES(?: OUTSTANDING)?", cleaned):
+        # A wrapped share-count label can finish on the line with its figures.
+        return not (cleaned.endswith("SHARES") and re.match(r"outstanding\b", following_text, re.I))
     if cleaned.startswith("COMMITMENTS AND CONTINGENCIES"):
         return True
     return False
@@ -214,7 +219,7 @@ def _condense_lines(section_rows: list[dict], n_periods: int, statement_type: st
         text = normalize_financial_text(row.get("raw_text", ""))
         if not text:
             continue
-        if statement_type == "IncomeStatement" and "income_value_tokens" in row:
+        if "source_amount_cells" in row or (statement_type == "IncomeStatement" and "income_value_tokens" in row):
             flush_acc()
             output.append(row)
             continue
@@ -260,7 +265,7 @@ def _condense_lines(section_rows: list[dict], n_periods: int, statement_type: st
         has_values = bool(_match_desc_first(text, n_periods) or _match_value_first(text, n_periods)) if n_periods else False
         if has_values:
             prefix = " ".join(acc_text)
-            if prefix and _is_structural_header(prefix):
+            if prefix and _is_structural_header(prefix, following_text=text):
                 output.append({
                     "raw_text": prefix,
                     "source_page": acc_sources[0].get("source_page") if acc_sources else row.get("source_page"),
@@ -274,20 +279,80 @@ def _condense_lines(section_rows: list[dict], n_periods: int, statement_type: st
             })
             acc_text, acc_sources = [], []
         else:
-            if acc_text and _is_structural_header(" ".join(acc_text)):
+            if acc_text and _is_structural_header(" ".join(acc_text), following_text=text):
                 flush_acc()
             acc_text.append(text)
             acc_sources.append(row)
 
     flush_acc()
     return output
+
+
+def _match_source_amounts(row: dict, text: str, n_periods: int):
+    if "source_amount_cells" in row:
+        label, *values = row["source_amount_cells"]
+        if len(values) > n_periods:
+            values = [value for value in values if value]
+        return (label, values) if len(values) == n_periods else None
+    return _match_desc_first(text, n_periods)
+
+
+def _schedule_unit_conflict(headings: list[str], tokens: list[ParsedToken]) -> str:
+    for heading, token in zip(headings, tokens):
+        column = heading.casefold()
+        if token.is_percent and column in {"principal amount", "par amount", "cost", "fair value"}:
+            return f"Percentage '{token.raw_text}' aligns with the amount column '{heading}'."
+        if token.currency and column.endswith("of net assets"):
+            return f"Currency amount '{token.raw_text}' aligns with the percentage column '{heading}'."
+    return ""
+
+
+def _fund_rollforward_rows(source_rows: list[dict], periods: list[str], issues: list[dict]) -> list[dict]:
+    n_periods = len(periods)
+    if not any(is_dated_net_assets(row["raw_text"]) for row in source_rows):
+        return _condense_lines(source_rows, n_periods, "PartnersCapital")
+    condensed = []
+    column_heading = " ".join(periods).casefold()
+    for source in fund_source_blocks(source_rows):
+        header = [r["raw_text"] for r in takewhile(lambda r: not is_dated_net_assets(r["raw_text"]), source)]
+        header.extend(r["raw_text"] for r in source[len(header):]
+                      if re.search(r"\b(?:years?|quarters?|months?|weeks?|periods?) (?:ended|ending|from)\b", r["raw_text"], re.I))
+        body = [r for r in source if normalize_financial_text(r["raw_text"]).casefold() != column_heading
+                and not re.match(r"^(?:for (?:the )?)?period from\b", r["raw_text"], re.I)]
+        rows = _condense_lines(body, n_periods, "PartnersCapital")
+        labels, positions = [], []
+        for i, row in enumerate(rows):
+            text = row["raw_text"]
+            if row.get("row_type_hint") == "section" or _is_non_data_header(text) or _is_structural_header(text):
+                continue
+            matched = _match_source_amounts(row, text, n_periods)
+            if matched or is_dated_net_assets(text):
+                labels.append(_extract_note_from_description(matched[0])[0] if matched else text)
+                positions.append(i)
+
+        dates = [label for label in labels if is_dated_net_assets(label)]
+        if dates:
+            roles = dated_balance_roles(labels, " ".join(header))
+            for i, alias in roles.items():
+                rows[positions[i]] = {**rows[positions[i]], "fund_balance_alias": alias}
+            if not roles:
+                scope = source[0].get("source_table_id") or (f"Page {source[0]['source_page']}"
+                        if source[0].get("source_page") is not None else "PartnersCapital")
+                issues.append({"Check": "Dated net-asset balances", "Scope": scope,
+                               "Status": "WARN", "Detail": "Opening and closing roles are uncertain. "
+                               "Review the reporting dates and the intervening activity for " + ", ".join(dates) + "."})
+        condensed.extend(rows)
+    return condensed
+
+
 def _parse_statement_section(statement_type: str, section_rows: list[dict], company_name: str,
                              *, recover_income_periods: bool = True) -> tuple[pd.DataFrame, list[dict], list[dict]]:
     income_layout = None
     if statement_type == "ScheduleOfInvestments":
         period_labels = detect_schedule_value_headers(section_rows) or detect_period_labels(section_rows)
     elif statement_type == "PartnersCapital":
-        period_labels = detect_partners_capital_value_headers(section_rows) or detect_period_labels(section_rows)
+        headings = list(takewhile(lambda r: not is_dated_net_assets(r["raw_text"]), section_rows))
+        period_labels = detect_partners_capital_value_headers(headings) or detect_period_labels(headings)
     elif statement_type == "IncomeStatement" and recover_income_periods:
         from financial_statement_extract.income_periods import resolve_income_periods
         income_layout = resolve_income_periods(section_rows)
@@ -303,6 +368,7 @@ def _parse_statement_section(statement_type: str, section_rows: list[dict], comp
     statement_title = next((row["source_title"] for row in section_rows if row.get("source_title")), statement_title)
     parsed_rows: list[dict] = []
     parsed_cells: list[dict] = []
+    unparsed_amounts: dict[int, dict[str, str]] = {}
     issues: list[dict] = []
     if income_layout and income_layout.warning:
         issues.append({"Check": "Statement period detection", "Scope": statement_type, "Status": "WARN",
@@ -325,16 +391,27 @@ def _parse_statement_section(statement_type: str, section_rows: list[dict], comp
     current_context = "GENERAL"
     body_rows = [row for index, row in enumerate(section_rows)
                  if not income_layout or index not in income_layout.header_indices]
-    condensed = _condense_lines(body_rows, n_periods, statement_type)
+    if statement_type == "PartnersCapital":
+        condensed = _fund_rollforward_rows(body_rows, period_labels, issues)
+    else:
+        condensed = _condense_lines(body_rows, n_periods, statement_type)
 
+    table_by_line = {r["line_no"]: r["source_table_id"] for r in section_rows
+                     if "source_table_id" in r and r.get("line_no") is not None}
+    previous_block = None
     for row_idx, row in enumerate(condensed, start=1):
         text = normalize_financial_text(row.get("raw_text", ""))
         if not text:
             continue
 
-        new_context = section_hint_for_line(text, current_context)
+        source_block = table_by_line.get(row.get("line_no"), row.get("source_page"))
+        if current_context == "EARNINGS_PER_SHARE" and (
+                source_block != previous_block or detect_statement_heading_type(text)):
+            current_context = "GENERAL"
+        previous_block = source_block
         if row.get("row_type_hint") == "section" or _is_structural_header(text):
-            current_context = new_context
+            prior = "GENERAL" if current_context == "EARNINGS_PER_SHARE" else current_context
+            current_context = section_hint_for_line(text, prior)
             parsed_rows.append({
                 "RowType": "Section",
                 "Category": "",
@@ -349,18 +426,19 @@ def _parse_statement_section(statement_type: str, section_rows: list[dict], comp
                 "SourceLine": row.get("line_no"),
             })
             continue
-        current_context = new_context
+        current_context = section_hint_for_line(text, current_context)
 
         if _is_non_data_header(text):
             continue
 
-        matched = _match_desc_first(text, n_periods)
-        if income_layout and "income_value_tokens" in row:
-            matched = (row["income_label"], row["income_value_tokens"])
         source_order = "description_first"
-        if not matched and statement_type == "CashFlowStatement":
-            matched = _match_value_first(text, n_periods)
-            source_order = "value_first"
+        if income_layout and "income_value_tokens" in row and "source_amount_cells" not in row:
+            matched = (row["income_label"], row["income_value_tokens"])
+        else:
+            matched = _match_source_amounts(row, text, n_periods)
+            if not matched and statement_type == "CashFlowStatement" and "source_amount_cells" not in row:
+                matched = _match_value_first(text, n_periods)
+                source_order = "value_first"
 
         if not matched:
             # If a line ends in numeric-looking tokens but does not match the period count, flag it.
@@ -375,7 +453,7 @@ def _parse_statement_section(statement_type: str, section_rows: list[dict], comp
             continue
 
         raw_desc, raw_values = matched
-        if income_layout and _income_amounts_in_label(raw_desc):
+        if income_layout and "source_amount_cells" not in row and _income_amounts_in_label(raw_desc):
             issues.append({"Check": "Period-count alignment", "Scope": f"{statement_type} row {row_idx}",
                            "Status": "WARN", "Detail": f"Possible extra source amounts remain in the label; "
                            f"the {n_periods} detected reporting columns require review: {text}"})
@@ -383,11 +461,33 @@ def _parse_statement_section(statement_type: str, section_rows: list[dict], comp
         if not raw_desc:
             continue
 
+        tokens = [parse_numeric_token(value) for value in raw_values]
         if statement_type == "ScheduleOfInvestments":
-            from models import MappingResult
+            conflict = _schedule_unit_conflict(period_labels, tokens)
+            if conflict:
+                scope = f"{statement_type} row {row_idx}"
+                if row.get("source_page") is not None:
+                    scope += f", page {row['source_page']}"
+                issues.append({"Check": "Investment schedule column alignment",
+                               "Scope": scope,
+                               "Status": "WARN", "Detail": f"{conflict} Review the source row. {text}"})
+                continue
             mapping = MappingResult(raw_desc, raw_desc, "Investment Schedule", "Investment", 1.0, "investment_row")
+        elif statement_type == "PartnersCapital" and is_dated_net_assets(mapping_desc):
+            alias = row.get("fund_balance_alias")
+            if alias:
+                mapping = replace(map_concept(statement_type, alias), raw_item=mapping_desc, confidence=0.90,
+                                  rule="dated_rollforward_balance", relationship="inferred")
+            else:
+                mapping = MappingResult(mapping_desc, mapping_desc, "", "", 0.0, "unmapped")
         else:
             mapping = map_concept(statement_type, mapping_desc, current_context)
+        if current_context == "EARNINGS_PER_SHARE" and mapping.category != "Per Share":
+            current_context = "GENERAL"
+        # A reported equity balance can follow liabilities without a separate equity heading.
+        if (statement_type == "BalanceSheet" and mapping.standard_item == "Total Equity"
+                and mapping.relationship == "exact_concept"):
+            current_context = section_hint_for_line(mapping_desc, "EQUITY")
         out = {
             "RowType": "Data",
             "Category": mapping.category or current_context.replace("_", " ").title(),
@@ -405,8 +505,9 @@ def _parse_statement_section(statement_type: str, section_rows: list[dict], comp
             "SourceLine": row.get("line_no"),
         }
 
-        for period, raw_value in zip(period_labels, raw_values):
-            token = parse_numeric_token(raw_value)
+        per_share_exception = mapping.category == "Per Share" and re.search(
+            r"\bper[ -]share\b", unit_info.get("unit_exceptions", ""))
+        for period, raw_value, token in zip(period_labels, raw_values, tokens):
             out[period] = token.value if token.status == "NUMERIC" else pd.NA
             parsed_cells.append({
                 "statement_type": statement_type,
@@ -431,15 +532,18 @@ def _parse_statement_section(statement_type: str, section_rows: list[dict], comp
                 "is_percent": token.is_percent,
                 "is_ratio": token.is_ratio,
                 "precision": token.precision,
-                "reported_unit_label": unit_info["unit_label"],
-                "reported_scale_factor": unit_info["scale_factor"],
+                "reported_unit_label": "per share" if per_share_exception else unit_info["unit_label"],
+                "reported_scale_factor": 1 if per_share_exception else unit_info["scale_factor"],
             })
             if token.status == "PARSE_ERROR":
+                if token.unsupported_separators:
+                    unparsed_amounts.setdefault(len(parsed_rows), {})[period] = raw_value
                 issues.append({
                     "Check": "Numeric parsing",
                     "Scope": f"{statement_type}: {raw_desc} / {period}",
                     "Status": "WARN",
-                    "Detail": f"Could not parse source token '{raw_value}'.",
+                    "Detail": (f"Unsupported numeric separators in '{raw_value}'."
+                               if token.unsupported_separators else f"Could not parse source token '{raw_value}'."),
                 })
 
         parsed_rows.append(out)
@@ -453,6 +557,8 @@ def _parse_statement_section(statement_type: str, section_rows: list[dict], comp
 
     df = pd.DataFrame(parsed_rows)
     if not df.empty:
+        if unparsed_amounts:
+            df.attrs["unparsed_amounts"] = unparsed_amounts
         df.attrs.update({
             "company_name": company_name,
             "statement_title": statement_title,

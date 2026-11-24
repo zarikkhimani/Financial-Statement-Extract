@@ -3,3 +3,5 @@
 *.md text eol=lf
 *.py text eol=lf
 *.txt text eol=lf
+examples/equinix-2023/filing.pdf binary
+examples/equinix-2023/expected.xlsx binary

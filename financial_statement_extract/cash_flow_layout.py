@@ -134,8 +134,9 @@ def _page_blocks(source, page, title):
 
 
 def _amounts(values):
-    parsed = [parse_numeric_token(value) for value in values]
-    return tuple(token.value if token.status == "NUMERIC" else None for token in parsed)
+    # A rejected source literal must survive comparison with the recovered row.
+    return tuple(token.normalized_text if token.unsupported_separators else token.value
+                 for token in map(parse_numeric_token, values))
 
 
 def recover_cash_flow_tables(tables, text_rows, page_plan):
@@ -166,7 +167,8 @@ def recover_cash_flow_tables(tables, text_rows, page_plan):
                     if _headers([{"raw_text": " ".join(row)}]):
                         continue  # Source period labels, not financial amounts.
                     values = [v for v in row[1:] if v.strip() and v.strip() not in {"$", "€", "£", "¥"}]
-                    if values and all(parse_numeric_token(v).status in {"NUMERIC", "DASH", "NA", "NM"} for v in values):
+                    if values and all(t.is_numeric_candidate or t.status in {"DASH", "NA", "NM"}
+                                      for t in map(parse_numeric_token, values)):
                         # A lattice column may contain the label plus the first
                         # amount. Recover that complete vector before comparing;
                         # otherwise the remaining columns look like lost values.

@@ -41,6 +41,7 @@ def tree_inventory(folder):
 def validation_inventory():
     paths = runner.source_files() + list((ROOT / "scripts").glob("*.py"))
     paths += [p for p in (ROOT / "tests").rglob("*") if p.is_file() and "__pycache__" not in p.parts]
+    paths += [p for p in (ROOT / "examples/equinix-2023").glob("*") if p.is_file()]
     paths += list((ROOT / "docs").rglob("*.md"))
     paths += [ROOT / name for name in ("README.md", "AGENTS.md", "MANIFEST.in", ".github/workflows/ci.yml")]
     return inventory(paths)

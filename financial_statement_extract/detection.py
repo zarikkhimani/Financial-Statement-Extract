@@ -8,11 +8,11 @@ import re
 from dataclasses import dataclass, replace
 
 from models import StatementPage, StatementPagePlan
-from normalization import normalize_financial_text
+from normalization import SOURCE_NUMBER_BODY, normalize_financial_text
 from structure import detect_statement_heading_type
 
 CORE = {"IncomeStatement", "BalanceSheet", "CashFlowStatement"}
-NUMBER = r"(?:[$€£]?\s*\(?[-+]?\d[\d,]*(?:\.\d+)?\)?%?|[—–-])"
+NUMBER = rf"(?:[$€£]?\s*\(?[-+\u2212]?{SOURCE_NUMBER_BODY}\)?%?|[\u2014\u2013-])"
 TRAILING_VALUES = re.compile(rf"(?:\s+{NUMBER})+\s*$")
 BOUNDARY = re.compile(
     r"^(?:notes? to (?:the )?(?:(?:condensed|consolidated|combined) )*(?:financial statements|financials)|"

@@ -66,6 +66,20 @@ def test_partial_row_preserves_source_blank_and_following_row(monkeypatch):
         assert row.isna().tolist() == [False, True, False, True]
 
 
+def test_partial_row_keeps_rejected_amount_in_its_source_column(monkeypatch):
+    data = deepcopy(PFX_CASE)
+    for record in data["input_rows"] + data["lines"] + data["row_words"]:
+        key = "raw_text" if "raw_text" in record else "text"
+        record[key] = record[key].replace("582,491", "1.250,50")
+    fake_pdf(monkeypatch, data)
+    rows = prepare_income_parser_rows("fixture.pdf", data["input_rows"])
+    _, cells, _, _ = parse_financial_statements(rows)
+    cash = [cell for cell in cells if cell["raw_item"] == "Cash"]
+    assert [(cell["parse_status"], cell["parsed_value"]) for cell in cash] == [
+        ("PARSE_ERROR", None), ("BLANK", None), ("NUMERIC", 1884957), ("DASH", None)]
+    assert cash[0]["raw_value"] == "1.250,50"
+
+
 def test_adjacent_currency_keeps_distinct_source_loss_rows():
     text = ("Consolidated Statements of Operations\n"
             "December 31, 2025December 31, 2024 December 31, 2023\n"

@@ -1,0 +1,9 @@
+raw_item,standard_item,internal_id,mapping_relationship,reported_unit_label,reported_scale_factor,2023,2022,2021
+Revenues,Revenue,IncomeStatement:revenue,exact_concept,thousands,1000,8188136,7263105,6635537
+Cost of revenues,Cost of Revenues,IncomeStatement:cost_of_revenues,exact_concept,thousands,1000,4227658,3751501,3472422
+Interest expense,Interest Expense,IncomeStatement:interest_expense,exact_concept,thousands,1000,-402022,-356337,-336082
+Net income,Net Income (Loss),corporate_net_income,exact_concept,thousands,1000,968980,704577,499728
+Basic EPS,Basic Earnings Per Share,IncomeStatement:basic_earnings_per_share,exact_concept,per share,1,10.35,7.69,5.57
+Weighted-average shares for basic EPS,Weighted-average shares for basic EPS,,unmapped,thousands,1000,93615,91569,89772
+Diluted EPS,Diluted Earnings Per Share,IncomeStatement:diluted_earnings_per_share,exact_concept,per share,1,10.31,7.67,5.53
+Weighted-average shares for diluted EPS,Weighted-average shares for diluted EPS,,unmapped,thousands,1000,94009,91828,90409

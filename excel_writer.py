@@ -186,7 +186,8 @@ def _write_statement_sheet(writer, statement_type: str, df: pd.DataFrame, *, use
 
     current_section = ""
     output_row = TOP_BLANK_ROWS + 5
-    for _, item in df.iterrows():
+    unparsed_amounts = df.attrs.get("unparsed_amounts", {})
+    for row_index, item in df.iterrows():
         row_type = str(item.get("RowType", "Data"))
         label = str(item.get("RawItem") or "").strip()
         if not label and row_type == "Section":
@@ -216,7 +217,8 @@ def _write_statement_sheet(writer, statement_type: str, df: pd.DataFrame, *, use
             is_percent = "%" in str(period) or "percent" in str(period).lower()
             row_number_format = number_cell_format(1 if is_percent else precision, is_total, is_grand, is_percent)
             if pd.isna(value):
-                worksheet.write_blank(output_row, LEFT_BLANK_COLUMNS + column_index, None, row_number_format)
+                raw = unparsed_amounts.get(row_index, {}).get(period)
+                _write_literal(worksheet, output_row, column_index, raw, row_number_format)
             else:
                 worksheet.write_number(output_row, LEFT_BLANK_COLUMNS + column_index, float(value), row_number_format)
         worksheet.set_row(output_row, 54 if len(label) > 130 else 38 if len(label) > 80 else 30 if len(label) > 55 else 18)
@@ -300,7 +302,8 @@ def _write_period_grids(workbook, worksheet, df):
                         worksheet.write_number(out, LEFT_BLANK_COLUMNS + c, token.value, formats[key])
                     else:
                         # Keep source missing amounts distinct from an explicit zero.
-                        _write_literal(worksheet, out, c, re.sub(r"^[$€£¥]\s*", "", raw), formats[key])
+                        literal = raw if token.unsupported_separators else re.sub(r"^[$€£¥]\s*", "", raw)
+                        _write_literal(worksheet, out, c, literal, formats[key])
                 worksheet.set_row(out, max(19, 15 * math.ceil(len(label) / 80)))
             out += 1
         if table.get("source_note"):
@@ -383,7 +386,8 @@ def _write_equity_grids(workbook, worksheet, df):
                         if token.status == "NUMERIC":
                             worksheet.write_number(out, LEFT_BLANK_COLUMNS + c, token.value, formats[key])
                         else:
-                            _write_literal(worksheet, out, c, re.sub(r"^[$€£¥]\s*", "", raw), formats[key])
+                            literal = raw if token.unsupported_separators else re.sub(r"^[$€£¥]\s*", "", raw)
+                            _write_literal(worksheet, out, c, literal, formats[key])
                     worksheet.set_row(out, max(21, 15 * math.ceil(len(row[0]) / 60)))
                 out += 1
             out += 2

@@ -14,6 +14,12 @@ class ParsedToken:
     is_percent: bool = False
     is_ratio: bool = False
     precision: Optional[int] = None
+    unsupported_separators: bool = False
+
+    @property
+    def is_numeric_candidate(self) -> bool:
+        """A source amount can occupy a column even when its separators prevent conversion."""
+        return self.status == "NUMERIC" or self.unsupported_separators
 
     def to_dict(self) -> dict:
         return asdict(self)

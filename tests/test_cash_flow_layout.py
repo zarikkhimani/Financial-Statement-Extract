@@ -87,7 +87,8 @@ def test_recovery_includes_supplemental_rows_and_separate_reconciliation_periods
     assert original == before and source == source_before
 
 
-@pytest.mark.parametrize('bad_row', [['Cash', '71', '25'], ['Cash', '70', '0']])
+@pytest.mark.parametrize('bad_row', [['Cash', '71', '25'], ['Cash', '70', '0'], ['Cash', '1.250,50', '25'],
+                                     ['Stock issued through dividend reinvestment', '1.250,50', '5']])
 def test_conflicting_selected_table_amounts_retain_originals_with_explicit_warning(bad_row):
     source, plan = source_and_plan()
     tables = [candidate([bad_row])]

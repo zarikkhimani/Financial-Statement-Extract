@@ -1,6 +1,17 @@
 from statements import parse_financial_statements
 
 
+def test_wrapped_weighted_average_share_label_stays_with_its_figures():
+    text = ("Consolidated Statements of Operations\nYears ended December 31, 2023 2022 2021\n"
+            "Revenue 100 90 80\nWEIGHTED-AVERAGE SHARES\n"
+            "OUTSTANDING-BASIC AND DILUTED 81,916,663 74,482,176 68,960,923")
+    _, cells, _, _ = parse_financial_statements(text)
+    shares = [c for c in cells if c["raw_item"] == "WEIGHTED-AVERAGE SHARES OUTSTANDING-BASIC AND DILUTED"]
+    assert [(c["period"], c["parsed_value"], c["internal_id"]) for c in shares] == [
+        ("2023", 81916663, ""), ("2022", 74482176, ""), ("2021", 68960923, ""),
+    ]
+
+
 def test_two_year_cash_flow_does_not_invent_third_year():
     text = """Example Company
 Statements of Cash Flows
@@ -94,6 +105,29 @@ Company B 50 45
     assert df.attrs["period_labels"] == ["Cost", "Fair Value"]
     assert list(df["StandardItem"]) == ["Company A", "Company B"]
     assert list(df["Fair Value"]) == [120.0, 45.0]
+
+
+def test_schedule_withholds_an_amount_column_that_received_a_percentage():
+    text = ("Example Fund\nSchedule of Investments\nCost Fair Value\n"
+            "Company A 100 120\nTotal First Lien Senior Secured 041 037 ,630 224.3%")
+    frame, cells, issues, _ = parse_financial_statements(text)
+    assert list(frame["ScheduleOfInvestments"]["RawItem"]) == ["Company A"]
+    assert [(c["period"], c["parsed_value"]) for c in cells] == [("Cost", 100), ("Fair Value", 120)]
+    warning = next(i for i in issues if i["Check"] == "Investment schedule column alignment")
+    assert warning["Status"] == "WARN" and "Fair Value" in warning["Detail"]
+    assert "Total First Lien Senior Secured 041 037 ,630 224.3%" in warning["Detail"]
+
+
+def test_schedule_matches_stated_currency_and_percentage_units_to_their_columns():
+    text = ("Example Fund\nSchedule of Investments\nCost Fair Value % of Net Assets\n"
+            "Company A $95 $100 4.8%\nCompany B $80 $90 $5")
+    frame, cells, issues, _ = parse_financial_statements(text)
+    assert list(frame["ScheduleOfInvestments"]["RawItem"]) == ["Company A"]
+    assert [(c["period"], c["parsed_value"]) for c in cells] == [
+        ("Cost", 95), ("Fair Value", 100), ("% of Net Assets", .048),
+    ]
+    warning = next(i for i in issues if i["Check"] == "Investment schedule column alignment")
+    assert "Currency amount '$5'" in warning["Detail"] and "% of Net Assets" in warning["Detail"]
 
 
 def test_section_header_is_not_merged_into_line_item():
@@ -220,6 +254,45 @@ Basic and diluted weighted average common shares outstanding (Note 10) 260,446,7
     periods = frame.attrs['period_labels']
     assert list(data.iloc[1][periods]) == [0.22, 0.34, 0.29, 1.05]
     assert list(data.iloc[-1][periods]) == [260446791, 266844118, 262271073, 265882773]
+    assert data.iloc[1].StandardItem == "Basic and Diluted Earnings Per Share"
+    assert data.iloc[-1].MappingRule == "unmapped"
+
+
+def test_bare_eps_bases_require_the_earnings_heading_and_stop_at_share_counts():
+    text = """Statements of Income
+Years ended December 31, 2025 2024
+Net income 25 20
+Net income (loss) per common share
+Basic (1.00) 0.50
+Diluted (1.00) 0.48
+Weighted-average shares outstanding
+Basic 100 95
+Diluted 105 96"""
+    _, cells, _, _ = parse_financial_statements(text)
+    data = [c for c in cells if c["period"] == "2025" and c["raw_item"] in {"Basic", "Diluted"}]
+    assert [(c["standard_item"], c["parsed_value"]) for c in data] == [
+        ("Basic Earnings Per Share", -1), ("Diluted Earnings Per Share", -1), ("Basic", 100), ("Diluted", 105)]
+    assert [c["mapping_rule"] for c in data] == ["eps_heading", "eps_heading", "unmapped", "unmapped"]
+
+
+def test_equinix_eps_amounts_and_share_counts_have_distinct_units():
+    # Equinix 2023 Form 10-K, Consolidated Statements of Operations, F-5.
+    text = """Consolidated Statements of Operations
+(in thousands, except per share data)
+Years Ended December 31,
+2023 2022 2021
+Earnings per share ("EPS") attributable to common shareholders:
+Basic EPS $ 10.35 $ 7.69 $ 5.57
+Weighted-average shares for basic EPS 93,615 91,569 89,772
+Diluted EPS $ 10.31 $ 7.67 $ 5.53
+Weighted-average shares for diluted EPS 94,009 91,828 90,409"""
+    frames, cells, _, _ = parse_financial_statements(text)
+    eps = frames["IncomeStatement"].set_index("StandardItem")
+    assert eps.loc["Basic Earnings Per Share", ["2023", "2022", "2021"]].tolist() == [10.35, 7.69, 5.57]
+    assert eps.loc["Diluted Earnings Per Share", ["2023", "2022", "2021"]].tolist() == [10.31, 7.67, 5.53]
+    assert {c["reported_scale_factor"] for c in cells if c["standard_item"].endswith("Earnings Per Share")} == {1}
+    shares = [c for c in cells if c["raw_item"].startswith("Weighted-average")]
+    assert len(shares) == 6 and all(c["reported_scale_factor"] == 1000 and c["mapping_rule"] == "unmapped" for c in shares)
 
 
 def test_wrapped_equity_description_with_dates_remains_one_row():
@@ -289,6 +362,8 @@ Retained earnings 200 170
 """
     statements, *_ = parse_financial_statements(text)
     df = statements["BalanceSheet"]
+    heading = df.loc[df["RawItem"] == "Stockholders' equity"].iloc[0]
+    assert (heading["RowType"], heading["MappingRule"]) == ("Section", "section")
 
     expected = {
         "Total Current Assets": (100, 80),
@@ -301,6 +376,88 @@ Retained earnings 200 170
     for standard_item, values in expected.items():
         row = df[df["StandardItem"] == standard_item].iloc[0]
         assert (row["2026"], row["2025"]) == values
+
+
+def test_income_statement_deferred_revenue_remains_in_the_review_list():
+    text = """Example Company
+Consolidated Statements of Income
+(in thousands)
+Years ended December 31, 2026 2025
+Revenue 300 250
+Service revenue 125 110
+Deferred revenue 25 15
+Deferred subscription revenue (12) 8
+Deferred-revenue 7 -
+Net income 30 20
+Consolidated Balance Sheets
+(in thousands)
+As of December 31, 2026 2025
+Current liabilities
+Deferred revenue 55 40
+"""
+    statements, cells, _, unmapped = parse_financial_statements(text)
+    labels = ["Deferred revenue", "Deferred subscription revenue", "Deferred-revenue"]
+    assert [(r["statement_type"], r["raw_item"], r["proposed_item"]) for r in unmapped] == [
+        ("IncomeStatement", label, label) for label in labels
+    ]
+    reviewed = [c for c in cells if c["mapping_rule"] == "unmapped"]
+    assert [(c["raw_item"], c["period"], c["raw_value"], c["parsed_value"]) for c in reviewed] == [
+        ("Deferred revenue", "2026", "25", 25), ("Deferred revenue", "2025", "15", 15),
+        ("Deferred subscription revenue", "2026", "(12)", -12), ("Deferred subscription revenue", "2025", "8", 8),
+        ("Deferred-revenue", "2026", "7", 7), ("Deferred-revenue", "2025", "-", None),
+    ]
+    assert {c["reported_unit_label"] for c in reviewed} == {"thousands"}
+    income = statements["IncomeStatement"].set_index("RawItem")
+    assert income.loc["Service revenue", "InternalID"] == "IncomeStatement:revenue"
+    liability = statements["BalanceSheet"].set_index("RawItem").loc["Deferred revenue"]
+    assert (liability.InternalID, liability.SubCategory, liability.MappingRelationship) == (
+        "BalanceSheet:deferred_revenue", "Current Liability", "exact_concept",
+    )
+
+
+def test_per_share_heading_qualifies_repeated_net_investment_income_label():
+    text = """Example Fund
+Statements of Operations
+Years ended December 31, 2026 2025
+Net investment income 100 80
+Per share data
+Net investment income 1.00 0.80
+"""
+    statements, _, _, unmapped = parse_financial_statements(text)
+    income = statements["IncomeStatement"]
+    total, per_share = income.loc[income.RawItem == "Net investment income"].itertuples(index=False)
+    assert (total.StandardItem, total.MappingRelationship) == ("Net Investment Income (Loss)", "exact_concept")
+    assert (per_share.Context, per_share.MappingRelationship) == ("PER_SHARE", "unmapped")
+    assert [row["source_line"] for row in unmapped] == [per_share.SourceLine]
+
+
+def test_footnoted_fund_income_preserves_amounts_and_routes_ambiguous_rows_to_review():
+    text = """Example Fund
+Statements of Operations
+(in thousands, except per share data)
+Years ended December 31, 2026 2025
+Net investment income (Note 4) 100 (80)
+Net investment-related income 15 10
+Net income 30 20
+Per share data
+Net investment income (Note 4) 1.00 0.80
+"""
+    statements, cells, _, unmapped = parse_financial_statements(text)
+    income = statements["IncomeStatement"]
+    data = income.loc[income["RowType"] == "Data", ["RawItem", "InternalID", "MappingRelationship", "2026", "2025"]]
+    footnoted = "Net investment income (Note 4)"
+    ambiguous = "Net investment-related income"
+    fund_id = "IncomeStatement:net_investment_income_loss"
+    assert list(data.itertuples(index=False, name=None)) == [
+        (footnoted, fund_id, "exact_concept", 100, -80),
+        (ambiguous, "", "unmapped", 15, 10),
+        ("Net income", "corporate_net_income", "exact_concept", 30, 20),
+        (footnoted, "", "unmapped", 1.00, 0.80),
+    ]
+    assert [(c["raw_value"], c["reported_unit_label"]) for c in cells if c["internal_id"] == fund_id] == [
+        ("100", "thousands"), ("(80)", "thousands"),
+    ]
+    assert [row["raw_item"] for row in unmapped] == [ambiguous, footnoted]
 
 
 def test_stockholders_equity_heading_ends_income_statement_without_output_tab():

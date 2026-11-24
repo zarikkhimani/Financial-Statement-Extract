@@ -21,6 +21,8 @@ from financial_statement_extract.pdfplumber_experimental import _expand_amounts
     ("123 (234)", ["123", "(234)"]),
     ("$123 (234)", ["$123", "(234)"]),
     ("$123,456 $124,56", ["$123,456", "$124,56"]),
+    ("Revenue $1.250,50 $1,250.50", ["Revenue", "$1.250,50", "$1,250.50"]),
+    ("$1.250,50", ["$1.250,50"]),
 ])
 def test_date_protection_and_amount_splitting(source, expected):
     assert _expand_amounts([source]) == expected

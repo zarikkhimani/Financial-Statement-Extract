@@ -167,6 +167,14 @@ def build_output_filename(source_path: str | Path, metadata: dict | None, statem
             return "_".join(parts) + ".xlsx"
     return "Extracted_Financials.xlsx"
 
+def _numeric_parse_check(parsed_cells: list[dict]) -> dict:
+    errors = sum(cell.get("parse_status") == "PARSE_ERROR" for cell in parsed_cells)
+    status = "WARN" if errors else "PASS"
+    return {"Check": "Numeric parse errors", "Scope": "Parsed statement cells",
+            "Status": status if parsed_cells else "NOT_TESTED",
+            "Detail": str(errors) if parsed_cells else "No parsed statement values were available."}
+
+
 def _extraction_metrics(raw_text_rows: list[dict], raw_table_cells: list[dict], normalized_table_cells: list[dict], pages_requested: list[int], statements: dict, parsed_cells: list[dict], unmapped: list[dict]) -> list[dict]:
     text_pages = {r.get("source_page") for r in raw_text_rows if r.get("machine_readable")}
     ocr_pages = {r.get("source_page") for r in raw_text_rows if r.get("page_status") == "OCR_REQUIRED"}
@@ -175,7 +183,6 @@ def _extraction_metrics(raw_text_rows: list[dict], raw_table_cells: list[dict], 
         r.get("table_id") for r in raw_table_cells
         if r.get("selected") and (float(r.get("accuracy") or 0) < 80 or float(r.get("whitespace") or 0) > 50)
     }
-    parse_errors = sum(1 for r in parsed_cells if r.get("parse_status") == "PARSE_ERROR")
     mapped_rows = sum(len(df) for df in statements.values())
 
     return [
@@ -186,7 +193,7 @@ def _extraction_metrics(raw_text_rows: list[dict], raw_table_cells: list[dict], 
         {"Check": "Low-quality selected tables", "Scope": "Document", "Status": "WARN" if low_quality_table_ids else "PASS", "Detail": ", ".join(sorted(x for x in low_quality_table_ids if x)) if low_quality_table_ids else "0"},
         {"Check": "Parsed statement rows", "Scope": "Document", "Status": "INFO", "Detail": str(mapped_rows)},
         {"Check": "Unmapped or low-confidence rows", "Scope": "Document", "Status": "WARN" if unmapped else "PASS", "Detail": str(len(unmapped))},
-        {"Check": "Numeric parse errors", "Scope": "Document", "Status": "WARN" if parse_errors else "PASS", "Detail": str(parse_errors)},
+        _numeric_parse_check(parsed_cells),
         {"Check": "Normalized table cells", "Scope": "Document", "Status": "INFO", "Detail": str(len(normalized_table_cells))},
     ]
 
@@ -456,11 +463,10 @@ def extract_html_to_workbook(
         "rescaled_values": False,
         "value_policy": "Source dashes/NA/NM/blanks remain missing statuses; no missing periods are invented.",
     })
-    parse_errors = sum(1 for row in parsed_cells if row.get("parse_status") == "PARSE_ERROR")
     extraction_audit.extend([
         {"Check": "Parsed statement rows", "Scope": "Document", "Status": "INFO", "Detail": str(sum(len(frame) for frame in statements.values()))},
         {"Check": "Unmapped or low-confidence rows", "Scope": "Document", "Status": "WARN" if unmapped else "PASS", "Detail": str(len(unmapped))},
-        {"Check": "Numeric parse errors", "Scope": "Document", "Status": "WARN" if parse_errors else "PASS", "Detail": str(parse_errors)},
+        _numeric_parse_check(parsed_cells),
     ])
 
     result = ExtractionResult(

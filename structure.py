@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 
-from config import SECTION_HINTS, STATEMENT_TITLES
+from config import EPS_HEADING, SECTION_HINTS, STATEMENT_TITLES
 from normalization import classify_unit_note, normalize_financial_text
 
 
@@ -179,6 +179,10 @@ def detect_partners_capital_value_headers(lines: list[dict]) -> list[str]:
             labels.append(label)
             seen.add(label.casefold())
     if len(labels) < 2:
+        for row in lines[:8]:
+            text = normalize_financial_text(row.get("raw_text", ""))
+            if re.fullmatch(r"Total|Class [A-Z0-9]+(?:-[A-Z0-9]+)*(?: Total)?", text, re.I):
+                return re.findall(r"Class [A-Z0-9]+(?:-[A-Z0-9]+)*|Total", text, re.I)
         return []
     if re.search(r"\bTotal\b", header, re.IGNORECASE):
         labels.append("Total")
@@ -264,6 +268,8 @@ def split_statement_sections(lines: list[dict]) -> dict[str, list[dict]]:
 
 def section_hint_for_line(text: str, current_hint: str) -> str:
     cleaned = normalize_financial_text(text).upper().rstrip(":")
+    if EPS_HEADING.fullmatch(cleaned):
+        return "EARNINGS_PER_SHARE"
     if cleaned in SECTION_HINTS:
         return SECTION_HINTS[cleaned]
     if cleaned.startswith("CASH FLOWS FROM OPERATING ACTIVITIES"):

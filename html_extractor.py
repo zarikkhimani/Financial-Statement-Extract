@@ -349,18 +349,22 @@ def extract_html_filing(path: str | Path) -> tuple[list[dict], list[dict], list[
             nearby_type, nearby_title = _nearby_statement_heading(table)
             if nearby_type == candidate["statement_type"]:
                 source_title = nearby_title
+        table_hints = {"statement_type_hint": candidate["statement_type"], "source_title": source_title,
+                       "source_table_id": f"HTML_{candidate['table_index']:04d}"}
         if source_title and source_title not in candidate["lines"]:
-            append_line(source_title, statement_type_hint=candidate["statement_type"], source_title=source_title)
+            append_line(source_title, **table_hints)
         source_context = _table_context(leaf_tables[candidate["table_index"] - 1])
         for caption in source_context:
-            append_line(caption, "section", statement_type_hint=candidate["statement_type"], source_title=source_title)
+            append_line(caption, "section", **table_hints)
         for line, cell_row in zip(candidate["lines"], candidate["cell_rows"]):
-            has_values = any(
-                parse_numeric_token(value).status in {"NUMERIC", "DASH", "NA", "NM"}
-                for value in cell_row[1:]
-            )
-            append_line(line, "" if has_values else "section",
-                        statement_type_hint=candidate["statement_type"], source_title=source_title)
+            tokens = [parse_numeric_token(value) for value in cell_row[1:]]
+            has_values = any(t.is_numeric_candidate or t.status in {"DASH", "NA", "NM"} for t in tokens)
+            # A space inside a rejected number or a blank period would be lost in the flattened line.
+            hints = {}
+            if (cell_row[0] and any(t.unsupported_separators for t in tokens)
+                    and all(t.is_numeric_candidate or t.status in {"BLANK", "DASH", "NA", "NM"} for t in tokens)):
+                hints["source_amount_cells"] = cell_row
+            append_line(line, "" if has_values else "section", **table_hints, **hints)
         table_raw, table_normalized = _cell_records(candidate["table_index"], candidate["cell_rows"])
         for cell in table_raw:
             cell["statement_type_hint"] = candidate["statement_type"]

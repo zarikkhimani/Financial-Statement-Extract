@@ -2,8 +2,8 @@
 
 Run from the project root with the existing development environment. The
 private PDF library and sealed reference must be available locally. Missing
-evidence fails explicitly; hosted CI runs synthetic tests and does not certify
-the private collection.
+evidence fails explicitly. Hosted CI exercises the synthetic tests and the
+[public Equinix example](../examples/equinix-2023/README.md).
 
 ## New extractor change
 
@@ -18,6 +18,17 @@ and checks the actual saved workbooks. It then runs dependency checks, Ruff,
 pytest, CLI startup, source/wheel builds, a built-wheel smoke check, and
 `git diff --check`. Source code, tests and documentation must remain unchanged
 during these checks. Neither Git commits nor remote publication are performed.
+
+For changes to accounting mappings, also compare the parsed records. This
+report includes changes to concept IDs, units and context even when the
+workbook shows the same figures. It retains repeated labels and reports added
+or removed period entries. Review the listed labels against the cited source
+pages. The report contains private filing data and belongs under `outputs/`.
+
+```powershell
+.venv\Scripts\python.exe scripts/compare_mapping_coverage.py `
+  --session outputs/regression-my-change --output outputs/my-change-mappings.json
+```
 
 The acceptance reference includes the earlier Phase 6 corrections. Returning a corrected
 negative number to the old split text is a regression without needing to carry

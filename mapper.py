@@ -3,9 +3,19 @@ from __future__ import annotations
 import re
 from difflib import SequenceMatcher
 
-from config import RULES_BY_STATEMENT, ConceptRule
+from config import EPS_MEASURE, RULES_BY_STATEMENT, ConceptRule
 from models import MappingResult
 from normalization import normalize_financial_text
+
+
+_EPS_BASIS = r"(?:basic and diluted|basic|diluted)"
+_EPS_LABEL = re.compile(rf"({_EPS_BASIS})[\s-]+{EPS_MEASURE}|{EPS_MEASURE}[\s-]+({_EPS_BASIS})")
+_PER_SHARE = re.compile(r"\b(?:eps|per[ -](?:(?:common|ordinary) )?share)\b")
+_TRAILING_NOTE = re.compile(r"\(\s*note\s+\d+\s*\)\s*$", re.IGNORECASE)
+_AMOUNT_AFTER_FUND_LABEL = re.compile(
+    r"^(?:total liabilities and (?:total )?net assets|net investment (?:income|loss)(?: \((?:income|loss)\))?)"
+    r"\s+\(?-?\d"
+)
 
 
 def _norm(text: str) -> str:
@@ -17,17 +27,35 @@ def _norm(text: str) -> str:
 
 
 def _context_matches(rule: ConceptRule, context: str) -> bool:
-    if not rule.contexts:
-        return True
-    ctx = context.upper().strip()
-    return any(allowed in ctx for allowed in rule.contexts)
+    return context not in rule.excluded_contexts and (
+        not rule.contexts or any(allowed in context for allowed in rule.contexts)
+    )
 
 
 def map_concept(statement_type: str, raw_item: str, context: str = "") -> MappingResult:
     rules = RULES_BY_STATEMENT.get(statement_type, ())
     raw_norm = _norm(raw_item)
-    if not raw_norm:
+    normalized_context = (context or "").strip().upper()
+    # A reported amount inside one of these labels can carry text from later PDF rows.
+    # Matching a shorter alias would assign the wrong meaning to the remaining column.
+    if not raw_norm or (statement_type in {"BalanceSheet", "IncomeStatement"} and _AMOUNT_AFTER_FUND_LABEL.match(raw_norm)):
         return MappingResult(raw_item, raw_item, "", "", 0.0, "unmapped")
+
+    eps_from_heading = False
+    if statement_type == "IncomeStatement" and (_PER_SHARE.search(raw_norm) or normalized_context == "EARNINGS_PER_SHARE"):
+        label = re.sub(r" \((?:note )?\d+\)$", "", raw_norm)
+        label = label.replace(" & ", " and ").replace("basic/diluted", "basic and diluted")
+        if _PER_SHARE.search(label):
+            label = re.sub(rf" \(({_EPS_BASIS})\)$", r" \1", label)
+            eps = _EPS_LABEL.fullmatch(label)
+            if not eps:
+                return MappingResult(raw_item, raw_item, "", "", 0.0, "unmapped")
+            raw_norm = (eps[1] or eps[2]) + " earnings per share"
+        elif re.fullmatch(_EPS_BASIS, label):
+            raw_norm = label + " earnings per share"
+            eps_from_heading = True
+        elif label in {"net income", "net earnings", "net loss"}:
+            return MappingResult(raw_item, raw_item, "", "", 0.0, "unmapped")
 
     # A shared analytical role does not make these two accounting terms synonyms.
     operation_result = re.fullmatch(
@@ -48,10 +76,15 @@ def map_concept(statement_type: str, raw_item: str, context: str = "") -> Mappin
     best_rule_name = "unmapped"
 
     for rule in rules:
-        context_ok = _context_matches(rule, context)
-        if rule.contexts and not context_ok:
+        if not _context_matches(rule, normalized_context):
             continue
 
+        exact_label = raw_norm
+        if rule.allow_trailing_note:
+            exact_label = _norm(_TRAILING_NOTE.sub("", str(raw_item)))
+        allow_partial = not rule.exact_only and (
+            rule.partial_match_exclusion is None or not rule.partial_match_exclusion.search(raw_norm)
+        )
         for alias in rule.aliases:
             alias_norm = _norm(alias)
             if not alias_norm:
@@ -59,25 +92,25 @@ def map_concept(statement_type: str, raw_item: str, context: str = "") -> Mappin
 
             score = 0.0
             rule_name = "unmapped"
-            if raw_norm == alias_norm:
+            if exact_label == alias_norm:
                 score = 1.0
                 rule_name = "exact_alias"
-            elif not rule.exact_only:
+            elif allow_partial:
                 raw_tokens = set(raw_norm.split())
                 alias_tokens = set(alias_norm.split())
                 if alias_tokens and alias_tokens.issubset(raw_tokens):
-                    score = 0.90 if context_ok else 0.82
-                    rule_name = "token_subset_context" if context_ok else "token_subset"
+                    score = 0.90
+                    rule_name = "token_subset_context"
                 elif alias_norm in raw_norm:
-                    score = 0.86 if context_ok else 0.78
-                    rule_name = "substring_context" if context_ok else "substring"
+                    score = 0.86
+                    rule_name = "substring_context"
                 else:
                     ratio = SequenceMatcher(None, raw_norm, alias_norm).ratio()
                     if ratio >= 0.90:
                         score = min(0.79, ratio * 0.82)
                         rule_name = "fuzzy"
 
-            if rule.contexts and context_ok and score > 0:
+            if rule.contexts and score > 0:
                 score = min(1.0, score + 0.03)
 
             if score > best_score:
@@ -99,7 +132,7 @@ def map_concept(statement_type: str, raw_item: str, context: str = "") -> Mappin
         category=best.category,
         subcategory=best.subcategory,
         confidence=round(best_score, 3),
-        rule=best_rule_name,
+        rule="eps_heading" if eps_from_heading else best_rule_name,
         internal_id=internal_id,
         analytical_family="period_result" if corporate_result else best.category,
         relationship="exact_concept" if best_rule_name == "exact_alias" else "related",

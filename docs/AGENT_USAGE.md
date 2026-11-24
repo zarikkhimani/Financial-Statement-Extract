@@ -249,6 +249,7 @@ blank margins.
 
 | Condition | Response |
 | --- | --- |
+| Investment schedule column alignment warning | Check the printed column headings and the full row quoted in Review. The analytical output withholds the row when a percentage falls under a monetary heading or a currency amount falls under a percentage heading. Use the source grid to reconcile the figures. |
 | Partial result (`result.status == "partial"` or CLI exit `3`) | Preserve the saved workbook and report every unresolved section and affected page. Review against the source; do not describe it as completed or retry without addressing the cause. |
 | Conflicting overlapping PDF schedule candidates | A partial workbook excludes all schedule grids on each affected page from the formatted schedule. Original candidates remain in raw method sheets. Schedule text mappings are withheld; unaffected statements and schedule grids remain available. Review the excluded pages before using a complete schedule. |
 | No statements because PDF heading words are joined | Explicit page selection can trigger verified whitespace-only recovery after the original extraction produces no statements. Unclassified pages remain raw only; incomplete recovered balance grids are partial. Report all partial issues and review the restored statements against the source. |

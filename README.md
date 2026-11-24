@@ -19,6 +19,13 @@ An optional [PyMuPDF comparison](docs/PYMUPDF_COMPARISON.md) adds independent
 table grids and timing diagnostics through `--compare-pymupdf` in the CLI or
 `compare_pymupdf=True` in the Python API.
 
+To reproduce one public filing offline, run `python -m pytest tests/test_public_example.py`
+in the development environment. The [Equinix example](examples/equinix-2023/README.md)
+includes the issuer's 10-K, the expected workbook and source-checked mappings for
+earnings, earnings per share and weighted-average shares.
+The [mapping regression review](docs/MAPPING_REGRESSION.md) records the separate
+collection comparison and remaining source-review items.
+
 ## Recent improvements
 
 - Fixed income-statement layouts that left figures in row labels instead of
@@ -206,9 +213,12 @@ New integrations should import from `financial_statement_extract`. The flat modu
 
 - Raw and normalized values are stored separately.
 - Dashes, blanks, `N/A`, `NM`, parse errors, currencies, percentages, ratios, and reported precision remain distinguishable.
+- The extractor reads `1,250.50` as a number. It keeps `1.250,50` as text in the statement and flags the unsupported separators on the Review sheet.
 - Values are not automatically rescaled from thousands, millions, or billions.
 - Reporting periods are detected by statement and are not extrapolated when missing.
 - Concept mapping records the source item, standardized item, confidence, rule, and section context.
+- Basic and diluted earnings per share have distinct mappings. A filing that reports both in one row keeps a single combined label.
+- On fund rollforwards, dated opening and closing balances must bracket reported activity and agree with any stated reporting interval. The Review sheet flags uncertain dates.
 - Document-derived spreadsheet content is written as literal text; formula and automatic URL conversion are disabled.
 - Existing output files are not silently overwritten.
 - The application has no upload or telemetry integration.
@@ -248,6 +258,8 @@ Before accepting extraction changes, use the local [collection acceptance comman
 It requires all 217 prepared runs, the current program and environment, the
 numerical gate, unit tests, lint and build checks. The approved reference retains
 source-reviewed corrections so that returning to older broken results fails.
+A previously completed export becoming partial blocks acceptance. A change to
+the unresolved sections of a partial export requires a fresh source review.
 Cosmetic headings may remain warnings. See the [Phase 7 record](docs/REGRESSION_PHASE7.md).
 
 Run `run_ui_review.bat` to exercise the live app with synthetic corporate, fund,

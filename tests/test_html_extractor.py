@@ -144,16 +144,41 @@ def test_html_filing_runs_through_existing_excel_pipeline(tmp_path):
     assert output.name == "FY26_10K_Acme_Corporation.xlsx"
     assert set(result.statements) == {"IncomeStatement", "CashFlowStatement", "BalanceSheet"}
     assert result.statements["IncomeStatement"].attrs["period_labels"] == ["2026", "2025"]
+    eps = result.statements["IncomeStatement"].set_index("RawItem").loc["Diluted earnings per share"]
+    assert (eps.StandardItem, eps["2026"], eps["2025"]) == ("Diluted Earnings Per Share", 1.50, 1.10)
+    assert [(c["period"], c["raw_value"], c["precision"]) for c in result.parsed_cells
+            if c["standard_item"] == eps.StandardItem] == [("2026", "1.50", 2), ("2025", "1.10", 2)]
     assert result.metadata["input_type"] == "HTML"
+    balance = result.statements["BalanceSheet"].set_index("RawItem")
+    equity = balance.loc["Stockholders' equity"]
+    assert (equity.RowType, equity.StandardItem, equity.Category, equity.Context) == (
+        "Data", "Total Equity", "Equity", "EQUITY",
+    )
+    assert (equity["2026"], equity["2025"]) == (200, 170)
 
     workbook = load_workbook(output, read_only=True)
     try:
         assert workbook.sheetnames == ["Statement 1", "Statement 2", "Consolidated Balance Sheets", "Review"]
         assert workbook["Statement 1"]["C4"].value == "Acme Corporation"
         assert workbook["Statement 1"]["C5"].value == "Consolidated Statements of Income"
+        assert any(row[2:5] == ("Diluted earnings per share", 1.5, 1.1) for row in workbook["Statement 1"].values)
         assert workbook["Statement 2"]["C5"].value == "Consolidated Statements of Cash Flows"
+        balance_rows = workbook["Consolidated Balance Sheets"].values
+        assert any(row[2:5] == ("Stockholders' equity", 200, 170) for row in balance_rows)
     finally:
         workbook.close()
+
+
+def test_eps_heading_does_not_supply_a_basis_row_in_another_table(tmp_path):
+    source = tmp_path / "tables.htm"
+    source.write_text("""<h2>Statements of Income</h2>
+<table><tr><th>Years ended December 31</th><th>2025</th><th>2024</th></tr>
+<tr><td>Earnings (loss) per share:</td><td></td><td></td></tr>
+<tr><td>Basic</td><td>1</td><td>0.9</td></tr></table>
+<table><tr><td>Diluted</td><td>100</td><td>90</td></tr></table>""", encoding="utf-8")
+    result, _ = extract_filing_to_workbook(str(source), output_dir=str(tmp_path))
+    assert [(c["raw_item"], c["mapping_rule"], c["parsed_value"]) for c in result.parsed_cells if c["period"] == "2025"] == [
+        ("Basic", "eps_heading", 1), ("Diluted", "unmapped", 100)]
 
 
 def test_fund_html_detects_all_statements_and_preserves_structured_columns(tmp_path):
@@ -172,7 +197,18 @@ def test_fund_html_detects_all_statements_and_preserves_structured_columns(tmp_p
     partners = result.statements["PartnersCapital"]
     assert partners.attrs["period_labels"] == ["Class A-B", "Class A-I", "Total"]
     assert not any(str(item).startswith("Class A-B Class A-I") for item in partners["RawItem"])
-    assert partners.loc[partners["RawItem"] == "Net Assets at December 31, 2025", "Total"].iloc[0] == 981
+    opening_label, closing_label = (f"Net Assets at December 31, {year}" for year in (2024, 2025))
+    balances = partners.set_index("RawItem").loc[[opening_label, closing_label]]
+    assert balances.StandardItem.tolist() == ["Beginning Partners' Capital / Net Assets", "Ending Partners' Capital / Net Assets"]
+    assert balances.Total.tolist() == [100, 981]
+    assert balances.MappingRule.tolist() == ["dated_rollforward_balance"] * 2
+    assert balances.MappingRelationship.tolist() == ["inferred"] * 2
+    cells = [c for c in result.parsed_cells if c["raw_item"] in {opening_label, closing_label}]
+    assert [(c["period"], c["raw_value"]) for c in cells] == [
+        ("Class A-B", "-"), ("Class A-I", "100"), ("Total", "100"),
+        ("Class A-B", "255"), ("Class A-I", "726"), ("Total", "981")]
+    assert all(c["internal_id"] == balances.loc[c["raw_item"], "InternalID"] for c in cells)
+    assert not any(u["raw_item"] in balances.index for u in result.unmapped_rows)
 
     schedule = result.statements["ScheduleOfInvestments"]
     assert schedule.attrs["period_labels"] == ["Fair Value", "Fair Value as a Percentage of Net Assets"]
@@ -183,6 +219,8 @@ def test_fund_html_detects_all_statements_and_preserves_structured_columns(tmp_p
     workbook = load_workbook(output, read_only=True)
     try:
         assert workbook.sheetnames == [f"Statement {n}" for n in range(1, 6)] + ["Review"]
+        fund_rows = [r[2:6] for r in workbook["Statement 4"].values if r[2] in {opening_label, closing_label}]
+        assert fund_rows == [(opening_label, "-", 100, 100), (closing_label, 255, 726, 981)]
         assert all(sheet["C5"].value is None for sheet in workbook if sheet.title != "Review")
         schedule_sheet = workbook["Statement 5"]
         percent_column = next(

@@ -33,7 +33,7 @@ def equity_display_grid(table: dict) -> dict:
         return table
     rows = table["rows"]
     data_start = next((r for r, row in enumerate(rows) if row[0] and
-                       sum(parse_numeric_token(v).status == "NUMERIC" for v in row[1:]) >= 2), None)
+                       sum(parse_numeric_token(v).is_numeric_candidate for v in row[1:]) >= 2), None)
     if data_start is None:
         return table
     spans = {(r, c): (rs, cs) for r, c, rs, cs in table["spans"]}
@@ -48,7 +48,7 @@ def equity_display_grid(table: dict) -> dict:
         return table
     # Never concatenate two amounts into one number when header/data geometry
     # disagrees. Preserve the physical source grid for review instead.
-    if any(sum(parse_numeric_token(v).status == "NUMERIC" for v in row[left:right]) > 1
+    if any(sum(parse_numeric_token(v).is_numeric_candidate for v in row[left:right]) > 1
            for row in rows[data_start:] for left, right in zip(boundaries[1:], boundaries[2:])):
         return table
     compact = [[" ".join(v for v in row[left:right] if v) for left, right in zip(boundaries, boundaries[1:])]
@@ -94,10 +94,25 @@ def selected_grids(cells: list[dict]) -> list[dict]:
     return sorted(blocks, key=lambda block: (block["source_page"] or 0, block["source_order"]))
 
 
+def _grid_amount_evidence(value: str) -> bool:
+    token = parse_numeric_token(value)
+    if token.is_numeric_candidate:
+        return True
+    if token.status != "PARSE_ERROR" or "," not in token.raw_text:
+        return False
+    # Older PDF grids can stack comma-grouped figures in one literal cell.
+    # Keep these source grids under the existing numeric syntax. This check
+    # decides table presence only and never supplies a value to the workbook.
+    parts = token.raw_text.split()
+    if parts and parts[0] == token.currency:
+        parts = parts[1:]
+    return len(parts) > 1 and SINGLE_NUMBER.fullmatch("".join(parts).replace(",", "")) is not None
+
+
 def grid_has_data(block: dict) -> bool:
     return any(
         any(re.search(r"[A-Za-z]", str(v)) for v in row)
-        and any(parse_numeric_token(v).status == "NUMERIC" for v in row[1:])
+        and any(_grid_amount_evidence(v) for v in row[1:])
         for row in block["rows"]
     )
 
@@ -213,8 +228,25 @@ def organize_source_tables(cells: list[dict], text_rows: list[dict], statements:
             issues.append({"Check": "Table organization", "Scope": block["table_id"], "Status": "WARN",
                            "Detail": "Equity component boundaries are uncertain. The physical source grid is preserved; "
                            "columns were not combined."})
-        if any(parse_numeric_token(value).status == "NUMERIC" and not SINGLE_NUMBER.fullmatch(value)
-               for row in block["rows"] for value in row[1:] if value):
+        ambiguous = False
+        separator_count = 0
+        first_separator_error = ""
+        for r, row in enumerate(block["rows"], 1):
+            for c, value in enumerate(row[1:], 2):
+                if not value:
+                    continue
+                token = parse_numeric_token(value)
+                if token.unsupported_separators:
+                    separator_count += 1
+                    if not first_separator_error:
+                        first_separator_error = f"row {r}, column {c} ('{value}')"
+                elif token.status == "NUMERIC" and not SINGLE_NUMBER.fullmatch(value):
+                    ambiguous = True
+        if separator_count:
+            issues.append({"Check": "Numeric separators", "Scope": block["table_id"], "Status": "WARN",
+                           "Detail": f"Unsupported numeric separators first occur at {first_separator_error}. "
+                                     f"Total affected cells = {separator_count}."})
+        if ambiguous:
             issues.append({"Check": "Table organization", "Scope": block["table_id"], "Status": "WARN",
                            "Detail": "Some cells contain ambiguous numeric text. It remains literal in Excel "
                            "rather than combining separate amounts into a number."})

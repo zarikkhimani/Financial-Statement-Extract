@@ -253,7 +253,7 @@ def prepare_income_parser_rows(pdf_path, rows):
             tokens.append(match.group(1))
             remaining = remaining[:match.start()].rstrip()
         if (1 < len(tokens) < count and re.search(r"[a-z]", remaining, re.I)
-                and sum(parse_numeric_token(t).status == "NUMERIC" for t in tokens) >= 2):
+                and sum(parse_numeric_token(t).is_numeric_candidate for t in tokens) >= 2):
             candidates.append((row, None))
     if not candidates:
         return prepared
@@ -303,7 +303,8 @@ def prepare_income_parser_rows(pdf_path, rows):
                     continue
                 if word["text"] in {"$", "€", "£", "¥"}:
                     continue
-                if parse_numeric_token(word["text"]).status not in {"NUMERIC", "DASH"}:
+                token = parse_numeric_token(word["text"])
+                if not (token.is_numeric_candidate or token.status == "DASH"):
                     valid = False
                     break
                 owners = [i for i in range(count) if bounds[i] <= center < bounds[i + 1]]

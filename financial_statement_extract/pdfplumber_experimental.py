@@ -11,7 +11,7 @@ import re
 import pdfplumber
 
 from extractors import parse_page_numbers
-from normalization import normalize_financial_text, parse_numeric_token
+from normalization import SOURCE_NUMBER_BODY, normalize_financial_text, parse_numeric_token
 
 
 MONTH_DATE = re.compile(
@@ -45,9 +45,9 @@ def _group_dollars(row: list) -> list[str]:
 
 def _expand_amounts(row: list) -> list[str]:
     """Split dollar amounts and space-separated numeric runs into adjacent cells."""
-    number = r"(?:\(?\$?[+-]?[0-9][0-9,]*(?:\.[0-9]+)?%?\)?|\u2014)"
+    number = rf"(?:\(?\$?[+-]?{SOURCE_NUMBER_BODY}%?\)?|\u2014)"
     numeric_run = rf"(?<![\w.,]){number}(?:[^\S\r\n]+{number})+(?![\w.,])"
-    amounts = rf"({numeric_run}|\$[0-9][0-9,]*(?:\.[0-9]+)?)"
+    amounts = rf"({numeric_run}|\${SOURCE_NUMBER_BODY})"
     expanded = []
     for text in _group_dollars(row):
         protected_date_parts = {

@@ -25,6 +25,9 @@ htmlcov/
 *.xlsm
 *.csv
 *.tsv
+!/examples/equinix-2023/filing.pdf
+!/examples/equinix-2023/expected.xlsx
+!/examples/equinix-2023/expected-mappings.csv
 inputs/
 input/
 outputs/

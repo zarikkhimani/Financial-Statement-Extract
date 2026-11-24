@@ -3,3 +3,4 @@ include install_dependencies.bat run.bat run_ui_preview.bat run_ui_review.bat
 recursive-include docs *.md
 recursive-include scripts *.py
 recursive-include tests *.py
+include examples/equinix-2023/filing.pdf examples/equinix-2023/expected.xlsx examples/equinix-2023/expected-mappings.csv examples/equinix-2023/README.md

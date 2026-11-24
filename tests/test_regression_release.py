@@ -152,7 +152,7 @@ def test_failed_quality_check_prevents_promotion(project, monkeypatch, name):
     assert not target.exists()
 
 
-@pytest.mark.parametrize("change", ["candidate", "tests"])
+@pytest.mark.parametrize("change", ["candidate", "tests", "public_fixture"])
 def test_changes_during_validation_invalidate_acceptance(project, monkeypatch, change):
     capture(project)
     original = release.run_checks
@@ -160,8 +160,12 @@ def test_changes_during_validation_invalidate_acceptance(project, monkeypatch, c
         result = original(output)
         if change == "candidate":
             (output / "candidate" / RUN / "workbook.xlsx").write_bytes(b"changed after comparison")
-        else:
+        elif change == "tests":
             (project["root"] / "tests/changed.py").write_text("# newly changed test\n")
+        else:
+            fixture = project["root"] / "examples/equinix-2023/expected-mappings.csv"
+            fixture.parent.mkdir(parents=True)
+            fixture.write_text("changed mapping expectation\n")
         return result
     monkeypatch.setattr(release, "run_checks", changed)
     assert release.main(project["args"]) == 2
