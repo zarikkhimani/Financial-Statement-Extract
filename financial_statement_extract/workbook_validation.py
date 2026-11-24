@@ -44,7 +44,7 @@ def _balance_sections(lines):
                             re.sub(r'\s+', ' ', str(line)).strip(), re.I) for line in lines)}
 
 
-def audit_balance_completeness(result, frame, page):
+def audit_balance_completeness(result, frame, page, *, source_rows=None):
     """Check the displayed PDF grid against an independently bounded text body.
 
     This is a content-coverage check, not row/column alignment or arithmetic
@@ -56,7 +56,8 @@ def audit_balance_completeness(result, frame, page):
     if not tables:
         return issue(BALANCE_COMPLETENESS, scope, 'FAIL',
                      'Incomplete balance sheet: no source table is attached to the exported sheet for this page.')
-    lines = [str(row.get('raw_text') or '').strip() for row in getattr(result, 'raw_text_rows', [])
+    source_rows = getattr(result, 'raw_text_rows', []) if source_rows is None else source_rows
+    lines = [str(row.get('raw_text') or '').strip() for row in source_rows
              if row.get('source_page') == page]
     starts = [i for i, line in enumerate(lines) if re.fullmatch(r'assets\s*:?', line, re.I)]
     ends = [i for i, line in enumerate(lines) if re.match(r'^See (?:accompanying )?Notes\b', line, re.I)]
@@ -292,7 +293,7 @@ def audit_recovered_statement(kind, tables):
     return checks
 
 
-def audit_selected_page_coverage(result):
+def audit_selected_page_coverage(result, *, balance_text_rows=None):
     plan = result.page_plan
     if plan is None:
         return [issue('Selected statement page coverage', 'Document', 'NOT_TESTED', 'No PDF page plan is available; selected-page completeness was not checked.')]
@@ -310,7 +311,7 @@ def audit_selected_page_coverage(result):
             checks.append(issue('Selected statement page coverage', f'Page {page.page} / {kind}', 'PASS' if present else 'FAIL',
                                 'A statement table is attached to the exported sheet; row completeness is checked separately.' if present else 'A selected statement page has no table attached to an exported sheet.'))
             if kind == 'BalanceSheet':
-                checks.append(audit_balance_completeness(result, frame, page.page))
+                checks.append(audit_balance_completeness(result, frame, page.page, source_rows=balance_text_rows))
             elif present:
                 checks.append(audit_text_row_coverage(result, frame, kind, page.page))
     if 'ScheduleOfInvestments' in result.statements:

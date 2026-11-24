@@ -258,7 +258,7 @@ blank margins.
 | Auto detection finds no statements | Inspect the PDF and retry with the relevant explicit page numbers. |
 | `OCR_REQUIRED` | Identify the affected pages. OCR requires a separate workflow; this program does not perform it. |
 | No statements or unparseable PDF income-statement periods | Inspect source headings, text, and selected pages. Report the failure if a supported extraction cannot be obtained. |
-| Incomplete or misaligned PDF tables | Review raw grids and coverage findings. A targeted retry with `--table-strategy all` may help compare extraction methods, but does not guarantee completeness. |
+| Incomplete or misaligned PDF tables | Read the Review sheet. With the optional PyMuPDF reader installed, ordinary extraction attempts verified trailing-row recovery on eligible incomplete balance sheets. The PyMuPDF recovery finding identifies the page and outcome. Review unresolved tables against the PDF. |
 | File cannot be written | Check the output directory, write access, and whether another application is holding the file open. Retry after resolving the cause. |
 | Interrupted or failed run | Treat any file left behind as unverified. Preserve the error and rerun only after checking the cause; do not report a partial workbook as completed. |
 

@@ -337,6 +337,13 @@ def extract_pdf_to_workbook(
             layout_issues.extend(balance_issues)
             statement_tables, equity_issues = recover_pdf_equity_tables(path, statement_tables, statements, page_plan)
             layout_issues.extend(equity_issues)
+    from financial_statement_extract.pymupdf_balance import recover_balance_suffix
+    original_tables = statement_tables
+    balance_text = spacing_recovery.rows if spacing_recovery is not None else raw_text_rows
+    statement_tables, balance_audit = recover_balance_suffix(
+        path, statement_tables, statements.get("BalanceSheet"), page_plan, balance_text)
+    layout_issues.extend(balance_audit)
+    verified_balance_text = balance_text if statement_tables is not original_tables and spacing_recovery is not None else None
     if spacing_recovery is not None:
         from financial_statement_extract.statement_spacing import audit_recovered_balance
         spacing_audit, spacing_partial = audit_recovered_balance(spacing_recovery, statements)
@@ -412,7 +419,7 @@ def extract_pdf_to_workbook(
     )
 
     from financial_statement_extract.workbook_validation import audit_selected_page_coverage
-    result.extraction_audit_rows.extend(audit_selected_page_coverage(result))
+    result.extraction_audit_rows.extend(audit_selected_page_coverage(result, balance_text_rows=verified_balance_text))
 
     destination = (
         normalize_path(output_dir, allow_nonlocal_paths=allow_nonlocal_paths)

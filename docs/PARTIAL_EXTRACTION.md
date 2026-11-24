@@ -80,19 +80,17 @@ headings are excluded from formatted statements and analytical mappings, kept
 in raw output, and reported as explicit partial issues. They cannot inherit a
 neighboring statement's classification. A recovered balance-sheet grid that
 fails completeness checking is also explicitly partial; the existing incomplete
-balance-sheet warning remains visible. This does not repair the missing rows.
+balance-sheet warning remains visible when the optional PyMuPDF reader cannot verify a continuation.
 
 Recovery is recorded in `Review`. It does not perform OCR, rotate tables, guess
 missing values, or suppress parser, PDF-read or write errors. If no usable
 statement survives, the original no-statements failure remains. When auto
 detection fails, source-supported explicit page selection is still required.
 
-For American Tower's 2023 10-K, PDF pages 96-100 yield an explicitly partial
-workbook: income and cash-flow statements, plus a balance-sheet grid ending
-before equity. Page 99 is the sideways equity statement and remains raw only.
-The balance-sheet text mappings contain later rows, but do not make its displayed
-grid complete. Source units and periods remain unchanged; existing audit warnings
-and untested reconciliations must still be reviewed.
+For American Tower's 2023 10-K, the optional reader restores the equity heading
+and nine amount rows on PDF page 96, including total equity and the final total.
+The pages 96-100 export remains partial because page 99 contains a sideways
+statement of equity. Its original raw data remains available for review.
 
 ## Collection controls
 

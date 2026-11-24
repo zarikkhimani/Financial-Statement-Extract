@@ -15,9 +15,31 @@ funds, insurance companies, and specialized businesses such as data centers.
 See the [changelog](CHANGELOG.md) for changes and [release readiness](docs/RELEASE_READINESS.md)
 for outstanding validation.
 
-An optional [PyMuPDF comparison](docs/PYMUPDF_COMPARISON.md) adds independent
-table grids and timing diagnostics through `--compare-pymupdf` in the CLI or
-`compare_pymupdf=True` in the Python API.
+## Unreleased changes
+
+Four filing selections that previously failed now produce partial workbooks.
+The desktop app and the workbook's `Review` sheet identify the pages and
+sections that still need attention.
+
+- When two extractions disagree on the same rows of an investment schedule,
+  FinExtract exports the unaffected statements and schedule pages. The raw
+  sheets retain both readings of the disputed page for comparison with the PDF.
+- When manually selected PDF pages yield no statements because words in a
+  heading run together, FinExtract retries with tighter text spacing. It uses
+  the result only if every line retains its original letters, digits and
+  punctuation. Pages it still cannot identify remain available in the raw sheets.
+- With the optional PyMuPDF reader installed, FinExtract can restore missing
+  rows at the end of a balance sheet. It checks the existing rows, column dates
+  and proposed additions against the PDF. In American Tower's 2023 10-K, it
+  recovered nine rows on page 96. All 18 amounts matched the values printed
+  under 2023 and 2022. The sideways equity statement on page 99 still needs review.
+  [PyMuPDF setup and results](docs/PYMUPDF_COMPARISON.md)
+
+The balance-sheet recovery run covered 217 filing selections. Of those, 213 completed
+and four produced reviewed partial workbooks. PyMuPDF attempted recovery in
+45 selections. It added rows only for American Tower. All 830 automated tests
+passed. Three PDFs remain outside the tested selections.
+See the [partial recovery record](docs/PARTIAL_RECOVERY_RELEASE.md).
 
 To reproduce one public filing offline, run `python -m pytest tests/test_public_example.py`
 in the development environment. The [Equinix example](examples/equinix-2023/README.md)
@@ -26,7 +48,7 @@ earnings, earnings per share and weighted-average shares.
 The [mapping regression review](docs/MAPPING_REGRESSION.md) records the separate
 collection comparison and remaining source-review items.
 
-## Recent improvements
+## Earlier improvements
 
 - Fixed income-statement layouts that left figures in row labels instead of
   numeric cells.
@@ -39,16 +61,8 @@ collection comparison and remaining source-review items.
 
 Earlier income-statement testing verified 1,174 recovered amounts and 52 improved
 exports. The table-completeness repairs preserve those number and period fixes.
-See the [income-statement changes](docs/INCOME_PERIOD_REGRESSION.md) for details.
-
-The latest full-collection acceptance covered all 217 prepared runs, and all
-815 tests passed. The 213 previously successful exports retain their protected
-content and layout. Four former failures now produce reviewed partial workbooks
-with explicit unresolved sections. The active local reference preserves these
-recoveries together with the earlier repaired rows, ending balances and period
-columns. Three excluded PDFs and other unresolved cases remain. See the
-[partial-recovery release record](docs/PARTIAL_RECOVERY_RELEASE.md) and the
-[earlier table-completeness changes](docs/TABLE_COMPLETENESS_REGRESSION.md).
+See the [income-statement changes](docs/INCOME_PERIOD_REGRESSION.md) and
+[table-completeness repairs](docs/TABLE_COMPLETENESS_REGRESSION.md) for details.
 
 ## Start here
 
@@ -140,6 +154,9 @@ sheet currently named `Experiential`. That experiment performs a separate PDF pa
 adds processing time, and does not feed the baseline financial checks. See the
 [experimental workflow](docs/PDFPLUMBER_EXPERIMENTAL.md) for details.
 
+For a separate PyMuPDF comparison, use `--compare-pymupdf` in the CLI or
+`compare_pymupdf=True` in Python. This adds raw table grids and timings.
+
 The `Review` sheet records financial and extraction checks. Depending on the
 available source data, checks include balance-sheet equations, cash and equity
 roll-forwards, cross-statement agreement, and source coverage. Warnings, failures,
@@ -182,13 +199,10 @@ To select PDF pages manually:
 
 Run `.\.venv\Scripts\financial-extract.exe --help` to view all available options.
 
-Completed extraction returns exit `0`. An explicitly partial workbook returns
-exit `3`, keeps the workbook path on stdout, and lists unresolved sections on
-stderr. The desktop and existing workbook `Review` sheet also identify partial
-output. PDF schedule candidates that disagree at the same row coordinates now
-produce partial output: affected schedule pages remain in the raw method sheets,
-and unaffected statements and schedule pages are exported. Other extraction
-errors still propagate. See [partial outcomes](docs/PARTIAL_EXTRACTION.md).
+The CLI prints the saved workbook path to stdout for both completed and partial
+exports. Exit code `0` means extraction completed. Exit code `3` means the
+workbook is partial. Read stderr for the unresolved sections and affected pages.
+See [partial extraction outcomes](docs/PARTIAL_EXTRACTION.md).
 
 ## Python use
 
@@ -205,6 +219,8 @@ result, workbook_path = extract_filing(
 print(workbook_path)
 print(result.status)
 print(result.statements.keys())
+for issue in result.partial_issues:
+    print(issue.section, issue.pages, issue.detail)
 ```
 
 New integrations should import from `financial_statement_extract`. The flat modules in the repository remain available for compatibility but are considered internal.

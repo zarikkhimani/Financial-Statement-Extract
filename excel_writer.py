@@ -706,7 +706,8 @@ def write_extraction_workbook(
         review_rows.extend(row for row in result.extraction_audit_rows + result.experimental_audit_rows
                            + result.pymupdf_comparison.get("audit_rows", [])
                            if row.get("Status") not in {"PASS", "INFO"}
-                           or row.get("Check") in {"Selected statement page coverage", "Source text amount-row coverage", BALANCE_COMPLETENESS})
+                           or row.get("Check") in {"Selected statement page coverage", "Source text amount-row coverage",
+                                                   "PyMuPDF balance-sheet recovery", BALANCE_COMPLETENESS})
         if not review_rows:
             review_rows = [dict(Status="NOT_TESTED", Check="Workbook validation", Scope="Document",
                                 Detail="No validation results are available. Workbook creation is not proof of accuracy or completeness.")]

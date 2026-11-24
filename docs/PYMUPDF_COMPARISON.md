@@ -1,4 +1,4 @@
-# Optional PyMuPDF comparison
+# Optional PyMuPDF reader
 
 Install inside the project's environment:
 
@@ -9,9 +9,32 @@ Install inside the project's environment:
 PyMuPDF uses AGPL or commercial licensing; it is an optional extra, not a
 required dependency. See its [license documentation](https://pymupdf.readthedocs.io/en/latest/about.html#license-and-copyright).
 
-The comparison now requires PyMuPDF 2.1 or newer. Version 2 includes additional
+The reader requires PyMuPDF 2.1 or newer. Version 2 includes additional
 layout dependencies, so this optional installation is larger than the original
 1.28.2 trial below. The comparison still uses only text and table reading.
+
+## Balance-sheet recovery
+
+Once installed, the reader works automatically in the desktop app, CLI and
+Python API. It runs when a balance sheet fails its completeness check and has
+a single eligible source grid with dated columns. It uses ruled cell positions
+and the words inside them to look for a continuation. Every existing body cell
+must match, the dates must agree in order and the added rows must account for
+the rest of the independently read page text through the notes boundary.
+The resulting grid must also pass the balance-sheet completeness check.
+
+The existing Review sheet records the page, recovery outcome and number of rows
+added on success. The Python table records the added cells' page coordinates in
+`pymupdf_extension`. Unresolved pages keep their review findings. If the extra
+is absent, an eligible incomplete table gets an installation note in Review.
+
+In the project's 217-selection regression collection, 45 selections reached
+this fallback. It recovered American Tower's 2023 balance sheet on PDF page 96.
+The nine added amount rows matched all 18 printed values under the 2023 and
+2022 dates. For the other 44 selections the reader could not verify a
+continuation. Core and expanded selections can cover the same filing.
+
+## Independent comparison
 
 Use the supported CLI:
 
@@ -20,7 +43,7 @@ Use the supported CLI:
 ```
 
 Or pass `compare_pymupdf=True` to `financial_statement_extract.extract_filing`.
-The option requires PDF input and the optional dependency. Missing dependencies
+The comparison option requires PDF input and the optional dependency. Missing dependencies
 fail clearly before page detection. The GUI continues to use the default path;
 this option is currently available through the CLI and Python API.
 
