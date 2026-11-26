@@ -1,265 +1,213 @@
 # Financial Statement Extract
 
-Financial Statement Extract helps analysts convert PDF and HTML financial filings into structured, reviewable Excel workbooks.
+FinExtract turns a local PDF or HTML filing into an Excel workbook. Analysts can
+trace statement figures back to the filing, check the reported periods and units,
+and see which rows need review.
 
-The project is designed for controlled financial workflows. It runs locally, preserves source detail, records extraction provenance, and highlights uncertainty for review. It does not silently create missing periods, convert blanks to zero, or rescale reported values.
-
-The extractor can handle financial statements from most public companies,
-business development companies (BDCs), private investment companies, '40 Act
-funds, insurance companies, and specialized businesses such as data centers.
-
-> **Project status:** Early-stage software for reviewed extraction. The package
-> version remains 0.1.0; current development changes are unreleased. Reconcile
-> every workbook to its source filing before use.
-
-See the [changelog](CHANGELOG.md) for changes and [release readiness](docs/RELEASE_READINESS.md)
-for outstanding validation.
-
-## Unreleased changes
-
-Four filing selections that previously failed now produce partial workbooks.
-The desktop app and the workbook's `Review` sheet identify the pages and
-sections that still need attention.
-
-- When two extractions disagree on the same rows of an investment schedule,
-  FinExtract exports the unaffected statements and schedule pages. The raw
-  sheets retain both readings of the disputed page for comparison with the PDF.
-- When manually selected PDF pages yield no statements because words in a
-  heading run together, FinExtract retries with tighter text spacing. It uses
-  the result only if every line retains its original letters, digits and
-  punctuation. Pages it still cannot identify remain available in the raw sheets.
-- With the optional PyMuPDF reader installed, FinExtract can restore missing
-  rows at the end of a balance sheet. It checks the existing rows, column dates
-  and proposed additions against the PDF. In American Tower's 2023 10-K, it
-  recovered nine rows on page 96. All 18 amounts matched the values printed
-  under 2023 and 2022. The sideways equity statement on page 99 still needs review.
-  [PyMuPDF setup and results](docs/PYMUPDF_COMPARISON.md)
-
-The balance-sheet recovery run covered 217 filing selections. Of those, 213 completed
-and four produced reviewed partial workbooks. PyMuPDF attempted recovery in
-45 selections. It added rows only for American Tower. All 830 automated tests
-passed. Three PDFs remain outside the tested selections.
-See the [partial recovery record](docs/PARTIAL_RECOVERY_RELEASE.md).
-
-To reproduce one public filing offline, run `python -m pytest tests/test_public_example.py`
-in the development environment. The [Equinix example](examples/equinix-2023/README.md)
-includes the issuer's 10-K, the expected workbook and source-checked mappings for
-earnings, earnings per share and weighted-average shares.
-The [mapping regression review](docs/MAPPING_REGRESSION.md) records the separate
-collection comparison and remaining source-review items.
-
-## Earlier improvements
-
-- Fixed income-statement layouts that left figures in row labels instead of
-  numeric cells.
-- Corrected quarterly and year-to-date columns when the header repeats the
-  same year.
-- Recovered later rows and ending balances in seven confirmed table-cutoff
-  cases, including Sixth Street.
-- Added regression checks across the PDF collection to flag changes that
-  break previously working results.
-
-Earlier income-statement testing verified 1,174 recovered amounts and 52 improved
-exports. The table-completeness repairs preserve those number and period fixes.
-See the [income-statement changes](docs/INCOME_PERIOD_REGRESSION.md) and
-[table-completeness repairs](docs/TABLE_COMPLETENESS_REGRESSION.md) for details.
+> **Early alpha (0.1.0).** This guide covers the current source, including
+> unreleased changes. Reconcile each workbook with its filing before using the figures.
 
 ## Start here
 
-The desktop application is the simplest way to evaluate the project.
-
-### Requirements
-
-- Windows
-- Python 3.11.5 or newer
-- A local PDF or HTML filing
-
 ### Install and run
 
-After cloning or downloading the repository, open the project folder and run:
+On Windows, install Python 3.11.5 or newer and download or clone this repository.
+Open PowerShell in the project folder and run the two commands in order.
 
-```bat
-install_dependencies.bat
-run.bat
+```powershell
+.\install_dependencies.bat
+.\run.bat
 ```
 
-The installer creates an isolated Python environment inside the project folder. The launcher uses that environment automatically.
+The installer downloads the dependencies into the project's `.venv`. On later
+visits, open **run.bat** from your unlocked Windows desktop.
 
-Launch `run.bat` from your unlocked Windows desktop. Keep the application open
-until extraction finishes. Closing a pending job requires confirmation and may
-leave an incomplete workbook. Minimizing the window keeps the app running.
+### Extract your first filing
 
-### Updating an existing installation
+The project includes Equinix's 2023 Form 10-K. Its income statement is on
+**PDF page 93**, numbered **F-5** in the filing. [Open the filing](examples/equinix-2023/filing.pdf)
 
-Close the application, preserve any local code changes, and obtain the intended
-release. Run `install_dependencies.bat` from that release folder, then `run.bat`.
-The installer reuses or creates the folder's `.venv` and installs the project and
-its dependencies. Keep filings and generated workbooks outside the source folder.
+1. Select **Choose filing** and open `examples\equinix-2023\filing.pdf`, or drag it into the app.
+2. Select **Folder…** beside **Output folder** and choose where to save the workbook. Enter `93` under **PDF pages**. If the field is collapsed, select **Show setup** first.
+3. Select **Extract to Excel**. Keep the app open until the job finishes, then select **Open workbook**.
+4. On **Income Statement**, check these four rows in the **2023** column against page 93.
 
-### Extract a filing
+| Line in the filing | 2023 | Reported unit |
+| --- | ---: | --- |
+| Basic EPS | $10.35 | Dollars per share |
+| Weighted-average shares for basic EPS | 93,615 | Thousands of shares |
+| Diluted EPS | $10.31 | Dollars per share |
+| Weighted-average shares for diluted EPS | 94,009 | Thousands of shares |
 
-1. Drag a supported filing into the application, or select it with **Choose filing**, **Filing…**, or **File → Browse filing**.
-2. Choose the output folder.
-3. For PDFs, leave **PDF pages** on Auto, or enter specific pages such as `12,14-16`. Use **Show setup** if collapsed and **Show details** for optional client, year, period, and audit settings.
-4. Select **Extract to Excel**.
-5. Review the workbook and reconcile the results to the source filing.
+Open **Review**. This extraction completes with two warnings. One flags the
+closing footnote. The other counts ten rows whose accounting labels are unmapped
+or have low confidence. You can check your workbook against the copy supplied
+with the project. [Expected workbook](examples/equinix-2023/expected.xlsx) · [Source-checked labels and values](examples/equinix-2023/expected-mappings.csv)
 
-After extraction, use **Open workbook** or **Open output folder**. The Statements
-and Checks tabs summarize the result; **Show diagnostics** exposes technical detail.
-Warnings and unperformed checks remain marked for review. If extraction fails,
-follow the recovery guidance, adjust setup, and select **Retry**.
+### Use your own filing
 
-Settings and accessibility preferences last for the session. Changes made during
-extraction apply to the next run. Use **View -> Text size** for 100-200% text,
-**View -> Use Windows system colors** for the Windows palette, **F1** for
-shortcuts, and **F8** for the current status summary.
+Choose a local file and an output folder outside the repository for client work.
+FinExtract can extract corporate and fund statements, including those of business
+development companies, private investment companies, '40 Act funds and insurers.
 
-Manual PDF selections over 50 pages pause for review before table extraction.
-Choose the entered pages, a conservative suggestion, or cancel. Auto mode searches
-for statement sections, including equity and investment schedules; ambiguous or
-unreadable sections remain subject to review. HTML filings do not use PDF page
-selection.
+| Source | How to use it |
+| --- | --- |
+| PDF with a text layer | Leave **PDF pages** on `auto` to find statements, or enter physical PDF pages such as `12,14-16`. For a manual selection over 50 pages, review the suggested pages before continuing. |
+| Saved HTML, HTM or XHTML | Select the local file. FinExtract reads visible statement tables and uses inline XBRL tags for filing metadata. |
+| Image-only PDF | Pages marked `OCR_REQUIRED` need a separate OCR step before text extraction. |
 
-## Supported sources
+**Show details** lets you enter the client, year, period and audit status. After
+extraction, the **Statements** and **Checks** tabs summarize the result.
+**Show diagnostics** gives more detail, and **Open output folder** locates the
+saved file. If a job fails, follow the recovery message before selecting **Retry**.
 
-| Source | Support | Notes |
+## Review the workbook
+
+Start with the statement title, dates and units. Depending on the filing, the
+workbook can include a balance sheet, income statement, cash flow statement,
+statements of partners' capital or stockholders' equity, and a schedule of investments.
+
+| Where to look | What to check |
+| --- | --- |
+| Statement sheets | Compare labels, signs and amounts under each date with the filing. Figures stay in their reported units. A period missing from the filing is left out. |
+| **Review** | Where the source supports them, checks cover assets against liabilities plus equity, cash and equity roll-forwards, and cash or net income across statements. Read the evidence beside each finding. `NOT_TESTED` means the check could not be performed. |
+| Raw PDF sheets | Inspect the cells on sheets such as **Stream** and **PDFPlumber** when a row appears incomplete or a figure seems to belong to another column. The `Experiential` sheet shows a separate experimental reading. [Experimental sheet guide](docs/PDFPLUMBER_EXPERIMENTAL.md) |
+
+FinExtract keeps raw values alongside their parsed forms, including currencies,
+percentages, ratios and reported precision. A number in parentheses is negative.
+A printed zero, a blank, a dash, `N/A` and `NM` have distinct meanings.
+FinExtract reads `1,250.50` as a number. It keeps `1.250,50` as text and flags
+the unsupported separators on **Review**.
+
+Each worksheet starts below three blank rows. Columns A and B are blank and
+each has width 1. All rows and columns are visible, cells are unmerged and the
+sheets scroll without freeze panes.
+
+### How FinExtract classifies line items
+
+The statement sheet keeps the filing's wording. FinExtract uses the statement
+and its headings to assign an accounting label to a reported amount.
+
+| Label in the filing | Where it appears | FinExtract classification |
 | --- | --- | --- |
-| Machine-readable PDF | Supported | Uses automatic or manual page selection and retains PDFPlumber and Camelot extraction data. |
-| Local HTML, HTM, or XHTML | Supported | Detects visible statement tables and inline-XBRL filing metadata. |
-| Image-only PDF | Identified only | Pages are marked `OCR_REQUIRED`; the application does not perform OCR or fabricate a result. |
+| Deferred revenue | Balance sheet | Deferred Revenue, a current liability |
+| Deferred revenue or deferred subscription revenue | Income statement | Unmapped. The amount stays available for review. |
+| Net investment income | Income statement | Net Investment Income (Loss) |
+| Total net assets | Fund balance sheet | Total Equity, under Net Assets |
+| Stockholders' equity | Balance sheet | Total Equity when the row reports an amount. A heading alone marks the equity section. |
 
-## Workbook output
+`Net investment income (Note 4)` and `Total net assets (Note 7)` also match
+exactly. FinExtract leaves `Net investment-related income` and
+`Total net investment assets` unmapped for review.
 
-Depending on the filing, the generated workbook may include:
+Basic and diluted earnings per share have separate labels. When a filing
+reports a single figure for both, FinExtract records one combined figure.
+On fund rollforwards, opening and closing balances must bracket the reported
+activity and agree with any stated reporting interval. **Review** flags uncertain
+dates. [Accounting mapping review](docs/MAPPING_REGRESSION.md)
 
-- Income Statement
-- Cash Flow
-- Balance Sheet
-- Partners Capital
-- Stockholders' Equity
-- Schedule of Investments
-- Editable raw extraction grids for PDF sources
+### Review a partial workbook
 
-Worksheets retain source titles and item labels. Supported PDF layouts organize
-amounts under their reporting periods and preserve statement-specific details,
-such as equity components and investment terms. Unsupported layouts may retain
-original extraction grids with warnings; review them against the filing.
+A **Partial** result identifies the unresolved sections and PDF pages in the
+desktop app and on **Review**. Start with those pages. If two readers disagree
+about the same investment schedule rows, the raw sheets retain both readings.
+If words run together in a heading on manually selected pages, FinExtract can
+retry with tighter spacing. It accepts the new reading only when the letters,
+digits and punctuation match the original lines. [Partial extraction outcomes](docs/PARTIAL_EXTRACTION.md)
 
-Every exported worksheet has three blank rows at the top and two blank columns
-on the left, each with Excel width 1. Worksheets contain no merged cells, hidden
-rows or columns, or freeze panes.
+### Enable PDF balance-sheet recovery
 
-PDF output includes editable raw extraction sheets and an experimental comparison
-sheet currently named `Experiential`. That experiment performs a separate PDF pass,
-adds processing time, and does not feed the baseline financial checks. See the
-[experimental workflow](docs/PDFPLUMBER_EXPERIMENTAL.md) for details.
-
-For a separate PyMuPDF comparison, use `--compare-pymupdf` in the CLI or
-`compare_pymupdf=True` in Python. This adds raw table grids and timings.
-
-The `Review` sheet records financial and extraction checks. Depending on the
-available source data, checks include balance-sheet equations, cash and equity
-roll-forwards, cross-statement agreement, and source coverage. Warnings, failures,
-and checks that could not be performed remain visible. Passing checks do not
-prove that every source row was captured.
-
-## AI agent use
-
-AI agents with access to local files and a terminal can run Financial Statement
-Extract through its command-line interface or Python API. Provide the agent
-with the project folder, source filing, and output folder. The
-[agent usage guide](docs/AGENT_USAGE.md) covers installation, extraction,
-result inspection, and recovery; [`AGENTS.md`](AGENTS.md) directs repository
-agents to those instructions.
-
-Example request:
-
-> Read `docs/AGENT_USAGE.md` and extract `C:\Filings\example-10k.pdf` into
-> `C:\ExtractedStatements`. Report the workbook path, selected pages,
-> statements found, and outstanding review findings. State which results
-> you checked against the source filing.
-
-Agent workflows use the same extraction pipeline as the desktop application.
-Generated workbooks remain subject to source reconciliation before use.
-
-## Command-line use
-
-The command-line interface is useful for repeatable local workflows:
+If a reader stops partway down a balance sheet, an optional second reader can
+check the rest of the page. To enable it, run this command from the project folder
+after the standard installation.
 
 ```powershell
-.\.venv\Scripts\financial-extract.exe "C:\Filings\example-10k.pdf" `
-  --output-dir "C:\ExtractedStatements"
+.\.venv\Scripts\python.exe -m pip install --editable ".[pymupdf]"
 ```
 
-To select PDF pages manually:
+During a normal desktop, CLI or Python extraction, PyMuPDF can append missing
+rows when the existing cells, column dates and proposed rows match the source.
+Look for `PyMuPDF balance-sheet recovery` on **Review**. It gives the PDF page
+and reports how many rows were added or why the page still needs review.
+
+In American Tower's 2023 10-K, the reader restored nine rows at the bottom of
+PDF page 96. All 18 amounts matched the 2023 and 2022 columns. The workbook
+was still partial because page 99 contains a sideways statement of equity.
+[Recovery details and comparison options](docs/PYMUPDF_COMPARISON.md)
+
+## Automate an extraction
+
+### Command-line use
+
+From the project folder, run the same Equinix example in PowerShell.
 
 ```powershell
-.\.venv\Scripts\financial-extract.exe "C:\Filings\example-10k.pdf" --pages "12,14-16"
+.\.venv\Scripts\financial-extract.exe .\examples\equinix-2023\filing.pdf --pages 93 --output-dir .\outputs\equinix
 ```
 
-Run `.\.venv\Scripts\financial-extract.exe --help` to view all available options.
+The CLI prints the saved workbook path. Exit code `0` means the extraction
+completed. Exit code `3` means a partial workbook was saved and stderr lists
+the affected sections and pages. Use `--help` for all options. With PyMuPDF
+installed, `--compare-pymupdf` adds raw comparison grids and timings.
 
-The CLI prints the saved workbook path to stdout for both completed and partial
-exports. Exit code `0` means extraction completed. Exit code `3` means the
-workbook is partial. Read stderr for the unresolved sections and affected pages.
-See [partial extraction outcomes](docs/PARTIAL_EXTRACTION.md).
-
-## Python use
-
-The supported Python API is intentionally small:
+### Python use
 
 ```python
 from financial_statement_extract import extract_filing
 
 result, workbook_path = extract_filing(
-    r"C:\Filings\example-10k.pdf",
-    output_dir=r"C:\ExtractedStatements",
+    "examples/equinix-2023/filing.pdf",
+    pages="93",
+    output_dir="outputs/equinix",
 )
-
-print(workbook_path)
-print(result.status)
-print(result.statements.keys())
+print(result.status, workbook_path)
 for issue in result.partial_issues:
     print(issue.section, issue.pages, issue.detail)
 ```
 
-New integrations should import from `financial_statement_extract`. The flat modules in the repository remain available for compatibility but are considered internal.
+Use `result.statements` for the statement tables. In `result.parsed_cells`,
+each entry records the source label (`raw_item`), the assigned label
+(`standard_item`), the type of match (`mapping_relationship`), the period and
+the value. Set `compare_pymupdf=True` for the optional comparison grids.
+New integrations should import from `financial_statement_extract`.
 
-## Review and control features
+### AI agent use
 
-- Raw and normalized values are stored separately.
-- Dashes, blanks, `N/A`, `NM`, parse errors, currencies, percentages, ratios, and reported precision remain distinguishable.
-- The extractor reads `1,250.50` as a number. It keeps `1.250,50` as text in the statement and flags the unsupported separators on the Review sheet.
-- Values are not automatically rescaled from thousands, millions, or billions.
-- Reporting periods are detected by statement and are not extrapolated when missing.
-- Concept mapping records the source item, standardized item, confidence, rule, and section context.
-- Basic and diluted earnings per share have distinct mappings. A filing that reports both in one row keeps a single combined label.
-- On fund rollforwards, dated opening and closing balances must bracket reported activity and agree with any stated reporting interval. The Review sheet flags uncertain dates.
-- Document-derived spreadsheet content is written as literal text; formula and automatic URL conversion are disabled.
-- Existing output files are not silently overwritten.
-- The application has no upload or telemetry integration.
+Give the agent the project folder, the local filing and an output folder. Ask it
+to report the saved path, pages extracted, statements found and checks that
+need review. The usage guide covers page selection and source reconciliation.
+[Agent usage guide](docs/AGENT_USAGE.md) · [Repository instructions](AGENTS.md)
 
-## Important limitations
+## Desktop settings and updates
 
-- Extraction quality depends on document structure and its text layer. Some
-  layouts still omit or misalign content; reconcile rows, periods, and amounts.
-- Image-only PDFs require a separate OCR process.
-- Large or adversarial files may consume substantial workstation resources.
-- The desktop app and tests are Windows-focused. Screen-reader and Windows
-  contrast-theme acceptance are still open.
-- Output supports review; it does not replace professional judgment or constitute
-  regulatory certification or institutional model validation.
+Use **View** to change text size (100–200%) or select Windows system colors.
+**F1** opens keyboard help and **F8** shows the current status summary.
+Preferences last for the session. Changes during a job apply to the next run.
+You can minimize the app during extraction.
+Closing a pending job requires confirmation and can leave an incomplete workbook.
 
-## Privacy and security
+To update, close the app, preserve local code changes and open the intended
+release folder. Run `install_dependencies.bat` there, then `run.bat`.
 
-Financial documents and generated workbooks may contain confidential information. Keep client files outside the repository and use only synthetic, public, or irreversibly anonymized data in issues and tests.
+## Limitations and privacy
 
-Network shares, file URL authorities, Windows device namespaces, and reserved DOS device names are rejected by default. See the [Security Policy](SECURITY.md) for reporting guidance and current security boundaries.
+- Compare row coverage, dates and amounts with the filing. A passing balance-sheet equation can coexist with omitted or misaligned rows.
+- The desktop app and tests focus on Windows. Screen-reader and Windows contrast-theme acceptance checks are still open.
+- Extraction runs locally. The app has no upload or telemetry integration. It writes filing text literally in Excel. If a workbook name is already in use, the new file gets a numeric suffix.
+- Large or adversarial inputs can consume substantial workstation resources. Default path checks reject network shares, file URL authorities, Windows device namespaces and reserved DOS device names. Keep client data outside Git and use public, synthetic or irreversibly anonymized examples in issues. [Security policy](SECURITY.md)
 
 ## Development
 
-The installation script includes development tools. Before submitting a change,
-run:
+The standard installer includes the development tools. Run the public example
+offline to compare all six worksheets with the expected workbook and check
+eight source rows across three years. [Example files and test details](examples/equinix-2023/README.md)
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest tests/test_public_example.py
+```
+
+Before submitting a change, run the project checks. GitHub Actions runs them on
+Python 3.11 and 3.12.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip check
@@ -268,32 +216,28 @@ run:
 .\.venv\Scripts\python.exe -m build
 ```
 
-GitHub Actions runs these checks on Python 3.11 and 3.12.
+Changes to extraction logic also go through the local filing collection. A
+previously completed export becoming partial blocks acceptance. Changes to the
+unresolved sections of a partial export require a fresh source review.
+[Collection acceptance procedure](docs/REGRESSION_RELEASE.md) · [Regression reference](docs/REGRESSION_PHASE7.md)
 
-Before accepting extraction changes, use the local [collection acceptance command](docs/REGRESSION_RELEASE.md).
-It requires all 217 prepared runs, the current program and environment, the
-numerical gate, unit tests, lint and build checks. The approved reference retains
-source-reviewed corrections so that returning to older broken results fails.
-A previously completed export becoming partial blocks acceptance. A change to
-the unresolved sections of a partial export requires a fresh source review.
-Cosmetic headings may remain warnings. See the [Phase 7 record](docs/REGRESSION_PHASE7.md).
+<details>
+<summary>Filing collection and regression results</summary>
 
-Run `run_ui_review.bat` to exercise the live app with synthetic corporate, fund,
-and failure cases. Generated workbooks go to a new `tmp/ui-review/session-*`
-folder. See the [UI review guide](docs/UI_PHASE8.md) for procedures and historical
-results, and [release readiness](docs/RELEASE_READINESS.md) for current open items.
-The separate `run_ui_preview.bat` is a sample-data design preview and does not
-extract documents.
+- The collection covered 217 selections from 113 distinct PDFs. Of those selections, 213 completed and four that had previously failed produced reviewed partial workbooks. Three additional PDFs were outside the tested selections. [Partial recovery record](docs/PARTIAL_RECOVERY_RELEASE.md)
+- PyMuPDF attempted balance-sheet recovery in 45 selections and added rows only for American Tower. The recovery run passed 830 tests. The combined recovery and mapping changes passed all 962 tests, including 15 for balance-sheet recovery.
+- Earlier testing verified 1,174 recovered income-statement amounts and 52 improved exports. Table repairs recovered later rows and ending balances in seven confirmed cases, including Sixth Street. [Income-statement results](docs/INCOME_PERIOD_REGRESSION.md) · [Table-completeness results](docs/TABLE_COMPLETENESS_REGRESSION.md)
+
+</details>
+
+Use `run_ui_review.bat` for live synthetic examples and `run_ui_preview.bat`
+for the design preview. [UI review guide](docs/UI_PHASE8.md)
 
 ## Project documentation
 
-- [AI agent usage guide](docs/AGENT_USAGE.md)
-- [Architecture](docs/ARCHITECTURE.md)
-- [Contributing](CONTRIBUTING.md)
-- [Security Policy](SECURITY.md)
-- [Release readiness](docs/RELEASE_READINESS.md)
+- [Changelog](CHANGELOG.md) · [Release readiness](docs/RELEASE_READINESS.md)
+- [Architecture](docs/ARCHITECTURE.md) · [Contributing](CONTRIBUTING.md)
 - [Release procedure](docs/RELEASING.md)
-- [Changelog](CHANGELOG.md)
 
 ## License
 
