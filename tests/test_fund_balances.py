@@ -106,3 +106,103 @@ def test_dates_in_separate_html_tables_do_not_form_a_rollforward(tmp_path):
         assert any(scope == "HTML_0002" and "2025" in detail for scope, detail in warnings)
     finally:
         book.close()
+
+
+@pytest.fixture
+def fund_with_two_class_tables(tmp_path):
+    source = tmp_path / "share-classes.htm"
+    source.write_text("""<h2>Statements of Changes in Net Assets</h2>
+<table>
+<tr><th></th><th>Class A</th><th>Class B</th></tr>
+<tr><td>Net Assets at December 31, 2024</td><td>10</td><td>20</td></tr>
+<tr><td>Contributions</td><td>1</td><td>2</td></tr>
+<tr><td>Net Assets at December 31, 2025</td><td>11</td><td>22</td></tr>
+</table>
+<table>
+<tr><th></th><th>Class C</th><th>Class D</th></tr>
+<tr><td>Net Assets at December 31, 2024</td><td>40</td><td>50</td></tr>
+<tr><td>Contributions</td><td>4</td><td>5</td></tr>
+<tr><td>Net Assets at December 31, 2025</td><td>44</td><td>55</td></tr>
+</table>""", encoding="utf-8")
+    result, _ = extract_filing(source, output_dir=tmp_path)
+    return result
+
+
+def test_statement_closing_balances_use_the_source_table_classes(fund_with_two_class_tables):
+    fund = fund_with_two_class_tables.statements["PartnersCapital"]
+    classes = fund.attrs["period_labels"]
+    closing = fund.loc[fund["RawItem"] == "Net Assets at December 31, 2025", classes]
+    assert [row.dropna().to_dict() for _, row in closing.iterrows()] == [
+        {"Class A": 11, "Class B": 22},
+        {"Class C": 44, "Class D": 55},
+    ]
+    assert classes == ["Class A", "Class B", "Class C", "Class D"]
+
+
+def test_parsed_closing_balances_use_the_source_table_classes(fund_with_two_class_tables):
+    result = fund_with_two_class_tables
+    table_by_line = {row["line_no"]: row["source_table_id"] for row in result.raw_text_rows if "source_table_id" in row}
+    closing = [(table_by_line[cell["source_line"]], cell["period"], cell["parsed_value"])
+               for cell in result.parsed_cells
+               if cell["statement_type"] == "PartnersCapital" and cell["raw_item"] == "Net Assets at December 31, 2025"]
+    assert closing == [
+        ("HTML_0001", "Class A", 11), ("HTML_0001", "Class B", 22),
+        ("HTML_0002", "Class C", 44), ("HTML_0002", "Class D", 55),
+    ]
+
+
+def test_fund_activity_and_totals_follow_their_printed_columns(tmp_path):
+    source = tmp_path / "class-totals.htm"
+    source.write_text("""<h2>Statements of Changes in Net Assets</h2>
+<table>
+<tr><td></td><td>Class A</td><td>Total</td><td>Class B</td></tr>
+<tr><td>Net Assets at December 31, 2024</td><td>10</td><td>30</td><td>20</td></tr>
+<tr><td>Contributions</td><td>1</td><td>5</td><td>4</td></tr>
+<tr><td>Distributions</td><td>0</td><td>(2)</td><td>(2)</td></tr>
+<tr><td>Net Assets at December 31, 2025</td><td>11</td><td>33</td><td>22</td></tr>
+</table><table>
+<tr><td>Description</td><td>Total</td><td>Class C</td><td>Notes</td><td>Class D</td></tr>
+<tr><td>Net Assets at December 31, 2024</td><td>90</td><td>40</td><td></td><td>50</td></tr>
+<tr><td>Contributions</td><td>11</td><td>4</td><td>8</td><td>7</td></tr>
+<tr><td>Distributions</td><td>(2)</td><td></td><td></td><td>(2)</td></tr>
+<tr><td>Net Assets at December 31, 2025</td><td>99</td><td>44</td><td></td><td>55</td></tr>
+</table>""", encoding="utf-8")
+    result, _ = extract_filing(source, output_dir=tmp_path)
+    fund = result.statements["PartnersCapital"]
+    rows = fund.loc[fund["RowType"] == "Data"]
+    opening = rows["RawItem"] == "Net Assets at December 31, 2024"
+    closing = rows["RawItem"] == "Net Assets at December 31, 2025"
+    assert rows.loc[opening, "SubCategory"].tolist() == ["Beginning Balance"] * 2
+    assert rows.loc[closing, "SubCategory"].tolist() == ["Ending Balance"] * 2
+    assert rows.loc[rows["RawItem"] == "Contributions", "Note"].tolist() == ["", "8"]
+    amounts = rows[fund.attrs["period_labels"]]
+    assert [row.dropna().to_dict() for _, row in amounts.iterrows()] == [
+        {"Class A": 10, "Total": 30, "Class B": 20},
+        {"Class A": 1, "Total": 5, "Class B": 4},
+        {"Class A": 0, "Total": -2, "Class B": -2},
+        {"Class A": 11, "Total": 33, "Class B": 22},
+        {"Total": 90, "Class C": 40, "Class D": 50},
+        {"Total": 11, "Class C": 4, "Class D": 7},
+        {"Total": -2, "Class D": -2},
+        {"Total": 99, "Class C": 44, "Class D": 55},
+    ]
+    distributions = [(c["period"], c["parse_status"]) for c in result.parsed_cells if c["raw_item"] == "Distributions"]
+    assert distributions == [("Class A", "NUMERIC"), ("Total", "NUMERIC"), ("Class B", "NUMERIC"),
+                             ("Total", "NUMERIC"), ("Class C", "BLANK"), ("Class D", "NUMERIC")]
+
+
+def test_fund_total_below_a_reporting_caption_keeps_its_own_heading(tmp_path):
+    source = tmp_path / "fund-total.htm"
+    source.write_text("""<h2>Statements of Changes in Net Assets</h2><table>
+<tr><th colspan="3">Year ended December 31, 2025</th></tr>
+<tr><th>Note</th><th>Description</th><th>Total</th></tr>
+<tr><td>7</td><td>Net Assets at December 31, 2024</td><td>100</td></tr>
+<tr><td>8</td><td>Contributions</td><td>5</td></tr>
+<tr><td>9</td><td>Net Assets at December 31, 2025</td><td>105</td></tr></table>""", encoding="utf-8")
+    result, _ = extract_filing(source, output_dir=tmp_path)
+    assert [(c["period"], c["parsed_value"]) for c in result.parsed_cells] == [
+        ("Total", 100), ("Total", 5), ("Total", 105),
+    ]
+    fund = result.statements["PartnersCapital"].set_index("RawItem")
+    assert fund.loc["Net Assets at December 31, 2024", ["Note", "SubCategory"]].tolist() == ["7", "Beginning Balance"]
+    assert fund.loc["Net Assets at December 31, 2025", ["Note", "SubCategory"]].tolist() == ["9", "Ending Balance"]

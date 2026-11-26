@@ -34,7 +34,7 @@ def _decimal_precision(text: str) -> Optional[int]:
     return len(match.group(1)) if match else 0
 
 
-def parse_numeric_token(value: object) -> ParsedToken:
+def parse_numeric_token(value: object, *, allow_digit_spaces: bool = True) -> ParsedToken:
     raw = "" if value is None else str(value)
     normalized = normalize_financial_text(value)
     text = normalized
@@ -77,6 +77,9 @@ def parse_numeric_token(value: object) -> ParsedToken:
     if ("," in text or text.count(".") > 1) and not _GROUPED_NUMBER.fullmatch(text):
         return ParsedToken(raw, normalized, None, "PARSE_ERROR", currency, is_percent, is_ratio,
                            unsupported_separators=bool(_NUMBER_LIKE.fullmatch(text)))
+    if not allow_digit_spaces and re.search(r"\d\s+\d", text):
+        # A single HTML cell can contain two printed amounts on separate lines.
+        return ParsedToken(raw, normalized, None, "PARSE_ERROR", currency, is_percent, is_ratio)
     text = text.replace(",", "").replace(" ", "")
 
     if text in DASH_TOKENS:

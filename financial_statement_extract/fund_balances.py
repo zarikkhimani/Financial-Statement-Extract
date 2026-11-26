@@ -6,6 +6,7 @@ from datetime import date, timedelta
 from itertools import groupby
 import re
 
+from config import PARTNERS_CAPITAL_RULES
 from structure import DATE_RE, MONTH_RE, detect_statement_heading_type
 
 
@@ -13,12 +14,18 @@ _BALANCE = re.compile(rf"^(?:total )?net assets (?:as of|at)\s+(?={MONTH_RE}\s|\
 _DATE = rf"(?:{DATE_RE.pattern}|\b(?:19|20)\d{{2}}-\d{{2}}-\d{{2}}\b)"
 _DATE_OR_YEAR = rf"(?:{_DATE}|\b(?:19|20)\d{{2}}\b)"
 _MOVEMENT = re.compile(r"\b(?:contributions?|distributions?|subscriptions?|redemptions?|operations|units (?:issued|redeemed))\b", re.I)
+_FUND_ITEMS = {alias.casefold() for rule in PARTNERS_CAPITAL_RULES for alias in rule.aliases}
 _DURATIONS = {word: n for n, word in enumerate(
     "one two three four five six seven eight nine ten eleven twelve".split(), 1)}
 
 
 def is_dated_net_assets(label: str) -> bool:
     return bool(_BALANCE.match(label))
+
+
+def is_fund_line_item(label: str) -> bool:
+    """Require a recognizable row label when a sparse fund table has no headers."""
+    return is_dated_net_assets(label) or label.casefold() in _FUND_ITEMS or _MOVEMENT.fullmatch(label) is not None
 
 
 def fund_source_blocks(rows: list[dict]):

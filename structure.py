@@ -8,6 +8,7 @@ from normalization import classify_unit_note, normalize_financial_text
 
 
 YEAR_RE = re.compile(r"\b(?:19|20)\d{2}\b")
+FUND_CLASS_RE = re.compile(r"\bClass\s+[A-Z0-9]+(?:-[A-Z0-9]+)*\b", re.IGNORECASE)
 MONTH_RE = r"(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan\.?|Feb\.?|Mar\.?|Apr\.?|Jun\.?|Jul\.?|Aug\.?|Sep\.?|Sept\.?|Oct\.?|Nov\.?|Dec\.?)"
 DATE_RE = re.compile(rf"\b{MONTH_RE}\s+\d{{1,2}},?\s+(?:19|20)\d{{2}}\b", re.IGNORECASE)
 INTERIM_PERIOD_RE = re.compile(
@@ -173,7 +174,7 @@ def detect_partners_capital_value_headers(lines: list[dict]) -> list[str]:
     header = " ".join(normalize_financial_text(row.get("raw_text", "")) for row in lines[:8])
     labels: list[str] = []
     seen: set[str] = set()
-    for match in re.finditer(r"\bClass\s+[A-Z0-9]+(?:-[A-Z0-9]+)*\b", header, re.IGNORECASE):
+    for match in FUND_CLASS_RE.finditer(header):
         label = normalize_financial_text(match.group(0))
         if label.casefold() not in seen:
             labels.append(label)
@@ -204,6 +205,9 @@ def detect_statement_unit_note(lines: list[dict]) -> dict:
 
 def infer_company_name(lines: list[dict]) -> str:
     for row in lines[:12]:
+        if "source_period_labels" in row and (
+                "source_amount_cells" in row or row.get("row_type_hint") == "unresolved_periods"):
+            continue
         text = normalize_financial_text(row.get("raw_text", ""))
         if not text:
             continue

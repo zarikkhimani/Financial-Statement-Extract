@@ -7,6 +7,8 @@ from pathlib import Path
 from bs4 import BeautifulSoup, Tag, XMLParsedAsHTMLWarning
 
 from config import STATEMENT_TITLES
+from financial_statement_extract.fund_balances import is_fund_line_item
+from financial_statement_extract.html_periods import period_layouts, physical_rows
 from normalization import normalize_financial_text, parse_numeric_token
 from structure import detect_statement_heading_type
 
@@ -181,12 +183,23 @@ def _nearby_statement_heading(table: Tag) -> tuple[str, str]:
     return "", ""
 
 
-def _detect_statement_table(table: Tag, lines: list[str], context: tuple[str, str] | None = None) -> tuple[str, str, int]:
+def _detect_statement_table(table: Tag, lines: list[str], cell_rows: list[list[str]], spans: dict,
+                            context: tuple[str, str] | None = None) -> tuple[str, str, int]:
     from financial_statement_extract.detection import is_section_boundary
     data_lines = _financial_line_count(lines)
     nearby_type, nearby_heading = context if context is not None else _nearby_statement_heading(table)
     if nearby_type == "__supporting__" or any(is_section_boundary(line) for line in lines[:3]):
         return "", "", data_lines
+    if not data_lines and nearby_type == "PartnersCapital":
+        # A fund table can contain a single printed balance or movement.
+        source_rows = physical_rows(cell_rows, spans)
+        layouts = period_layouts(table, source_rows, [], nearby_type)
+        for i, columns in enumerate(layouts):
+            if i <= columns.header_row or not columns.is_data_row(source_rows[i]):
+                continue
+            label = cell_rows[i][columns.label]
+            if columns.header_row >= 0 or is_fund_line_item(label):
+                data_lines += 1
     if data_lines < (1 if nearby_type else 2):
         return "", "", data_lines
     for line in lines[:25]:
@@ -243,13 +256,13 @@ def _select_statement_candidates(candidates: list[dict]) -> list[dict]:
     return sorted(selected, key=lambda item: item["table_index"])
 
 
-def _cell_records(table_index: int, cell_rows: list[list[str]]) -> tuple[list[dict], list[dict]]:
+def _cell_records(table_index: int, cell_rows: list[list[str]], *, allow_digit_spaces: bool = True) -> tuple[list[dict], list[dict]]:
     raw_cells: list[dict] = []
     normalized_cells: list[dict] = []
     table_id = f"HTML_{table_index:04d}"
     for row_index, row in enumerate(cell_rows):
         for column_index, raw in enumerate(row):
-            token = parse_numeric_token(raw)
+            token = parse_numeric_token(raw, allow_digit_spaces=allow_digit_spaces)
             raw_cells.append({
                 "source_page": None,
                 "table_id": table_id,
@@ -299,7 +312,7 @@ def extract_html_filing(path: str | Path) -> tuple[list[dict], list[dict], list[
         nearby = _nearby_statement_heading(table)
         if nearby[0]:
             context = nearby
-        statement_type, heading, data_lines = _detect_statement_table(table, lines, context)
+        statement_type, heading, data_lines = _detect_statement_table(table, lines, cell_rows, spans, context)
         if statement_type:
             candidates.append({
                 "table_index": table_index,
@@ -316,6 +329,7 @@ def extract_html_filing(path: str | Path) -> tuple[list[dict], list[dict], list[
     raw_text_rows: list[dict] = []
     raw_cells: list[dict] = []
     normalized_cells: list[dict] = []
+    alignment_warnings: list[dict] = []
     line_number = 1
 
     def append_line(text: str, row_type_hint: str = "", **hints) -> None:
@@ -339,24 +353,64 @@ def extract_html_filing(path: str | Path) -> tuple[list[dict], list[dict], list[
 
     if detected_metadata.get("client_name"):
         append_line(detected_metadata["client_name"])
+    previous_table = previous_kind = previous_columns = None
     for candidate in selected:
         source_title = next((
             line for line in candidate["lines"][:25]
             if detect_statement_heading_type(line) == candidate["statement_type"]
         ), "")
+        table = leaf_tables[candidate["table_index"] - 1]
         if not source_title:
-            table = leaf_tables[candidate["table_index"] - 1]
             nearby_type, nearby_title = _nearby_statement_heading(table)
             if nearby_type == candidate["statement_type"]:
                 source_title = nearby_title
         table_hints = {"statement_type_hint": candidate["statement_type"], "source_title": source_title,
                        "source_table_id": f"HTML_{candidate['table_index']:04d}"}
+        source_context = _table_context(table)
+        layouts = []
+        kind = candidate["statement_type"]
+        if kind == "PartnersCapital":
+            source_rows = physical_rows(candidate["cell_rows"], candidate["spans"])
+            sibling = next((node for node in table.previous_siblings if isinstance(node, Tag) or str(node).strip()), None)
+            prior = previous_columns if sibling is previous_table and kind == previous_kind else None
+            layouts = period_layouts(table, source_rows, source_context, kind, prior)
+        previous_table, previous_kind = table, kind
+        previous_columns = layouts[-1] if layouts else None
+        if layouts:
+            table_hints["source_period_labels"] = list(dict.fromkeys(p for layout in layouts for p in layout.periods))
         if source_title and source_title not in candidate["lines"]:
             append_line(source_title, **table_hints)
-        source_context = _table_context(leaf_tables[candidate["table_index"] - 1])
         for caption in source_context:
             append_line(caption, "section", **table_hints)
-        for line, cell_row in zip(candidate["lines"], candidate["cell_rows"]):
+        for index, (line, cell_row) in enumerate(zip(candidate["lines"], candidate["cell_rows"])):
+            if layouts:
+                columns = layouts[index]
+                if index <= columns.header_row or not columns.is_data_row(source_rows[index]):
+                    append_line(line, "section", **table_hints)
+                    continue
+                label = cell_row[columns.label]
+                if label:
+                    amounts, problems = columns.read_row(source_rows[index])
+                else:
+                    amounts, problems = {}, ["no description identifies the row"]
+                if problems:
+                    detail = f"Withheld amounts for {label or 'an unlabeled row'} because {', '.join(problems)}."
+                    if amounts and columns.share_classes:
+                        detail += f" The parsed results retain {', '.join(amounts)}."
+                    alignment_warnings.append({
+                        "Check": "HTML reporting-period alignment", "Status": "WARN",
+                        "Scope": f"{table_hints['source_table_id']} row {index + 1}",
+                        "Detail": detail + " Review the original cells on the statement sheet.",
+                    })
+                if amounts:
+                    hints = dict(table_hints, source_period_labels=list(amounts),
+                                 source_amount_cells=[label, *amounts.values()])
+                    if columns.note_columns:
+                        hints["source_note"] = columns.note_text(source_rows[index])
+                    append_line(line, **hints)
+                else:
+                    append_line(line, "unresolved_periods", **table_hints)
+                continue
             tokens = [parse_numeric_token(value) for value in cell_row[1:]]
             has_values = any(t.is_numeric_candidate or t.status in {"DASH", "NA", "NM"} for t in tokens)
             # A space inside a rejected number or a blank period would be lost in the flattened line.
@@ -365,7 +419,8 @@ def extract_html_filing(path: str | Path) -> tuple[list[dict], list[dict], list[
                     and all(t.is_numeric_candidate or t.status in {"BLANK", "DASH", "NA", "NM"} for t in tokens)):
                 hints["source_amount_cells"] = cell_row
             append_line(line, "" if has_values else "section", **table_hints, **hints)
-        table_raw, table_normalized = _cell_records(candidate["table_index"], candidate["cell_rows"])
+        table_raw, table_normalized = _cell_records(
+            candidate["table_index"], candidate["cell_rows"], allow_digit_spaces=kind != "PartnersCapital")
         for cell in table_raw:
             cell["statement_type_hint"] = candidate["statement_type"]
             cell["source_title"] = source_title
@@ -388,4 +443,4 @@ def extract_html_filing(path: str | Path) -> tuple[list[dict], list[dict], list[
             else f"No financial-statement tables were detected among {len(leaf_tables)} HTML table(s)."
         ),
     }]
-    return raw_text_rows, raw_cells, normalized_cells, audit, detected_metadata
+    return raw_text_rows, raw_cells, normalized_cells, audit + alignment_warnings, detected_metadata
