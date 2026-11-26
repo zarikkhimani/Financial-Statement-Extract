@@ -205,7 +205,7 @@ def detect_statement_unit_note(lines: list[dict]) -> dict:
 
 def infer_company_name(lines: list[dict]) -> str:
     for row in lines[:12]:
-        if "source_period_labels" in row and (
+        if row.get("source_table_id") and (
                 "source_amount_cells" in row or row.get("row_type_hint") == "unresolved_periods"):
             continue
         text = normalize_financial_text(row.get("raw_text", ""))

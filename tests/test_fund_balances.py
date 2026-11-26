@@ -86,6 +86,19 @@ Net assets at December 31, 2025 110"""
     assert any(i["Check"] == "Statement period detection" and i["Status"] == "FAIL" for i in issues)
 
 
+def test_year_columns_in_a_fund_table_keep_the_contribution_note(tmp_path):
+    source = tmp_path / "annual-changes.htm"
+    source.write_text("""<h2>Statements of Changes in Net Assets</h2><table>
+<tr><th>Years ended December 31</th><th>Notes</th><th>2025</th><th>2024</th></tr>
+<tr><td>Contributions</td><td>4</td><td>75</td><td></td></tr>
+<tr><td>Distributions</td><td></td><td>(12)</td><td>(9)</td></tr></table>""", encoding="utf-8")
+    result, _ = extract_filing(source, output_dir=tmp_path)
+    fund = result.statements["PartnersCapital"].set_index("RawItem")
+    assert fund.loc["Contributions", "Note"] == "4"
+    assert [(c["period"], c["parse_status"], c["parsed_value"]) for c in result.parsed_cells
+            if c["raw_item"] == "Contributions"] == [("2025", "NUMERIC", 75), ("2024", "BLANK", None)]
+
+
 def test_dates_in_separate_html_tables_do_not_form_a_rollforward(tmp_path):
     source = tmp_path / "separate.htm"
     source.write_text("""<h2>Statements of Changes in Net Assets</h2>

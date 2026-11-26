@@ -222,12 +222,12 @@ def _condense_lines(section_rows: list[dict], n_periods: int, statement_type: st
         if row.get("row_type_hint") == "unresolved_periods":
             flush_acc()
             continue
+        if statement_type == "BalanceSheet":
+            balance_context = section_hint_for_line(text, balance_context)
         if "source_amount_cells" in row or (statement_type == "IncomeStatement" and "income_value_tokens" in row):
             flush_acc()
             output.append(row)
             continue
-        if statement_type == "BalanceSheet":
-            balance_context = section_hint_for_line(text, balance_context)
         if _is_non_data_header(text):
             flush_acc()
             header_row = dict(row)
@@ -294,8 +294,6 @@ def _condense_lines(section_rows: list[dict], n_periods: int, statement_type: st
 def _match_source_amounts(row: dict, text: str, n_periods: int):
     if "source_amount_cells" in row:
         label, *values = row["source_amount_cells"]
-        if len(values) > n_periods and "source_period_labels" not in row:
-            values = [value for value in values if value]
         return (label, values) if len(values) == n_periods else None
     return _match_desc_first(text, n_periods)
 

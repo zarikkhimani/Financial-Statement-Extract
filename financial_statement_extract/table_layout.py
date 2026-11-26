@@ -181,7 +181,7 @@ def organize_source_tables(cells: list[dict], text_rows: list[dict], statements:
         # Trim an explicit notes boundary; do not append supporting tables to statements.
         from financial_statement_extract.detection import is_section_boundary
         for i, row in enumerate(block["rows"]):
-            if is_section_boundary(" ".join(row)):
+            if is_section_boundary(" ".join(row), html_cells=row if block["flavor"] == "html" else None):
                 block["rows"] = block["rows"][:i]
                 block["row_bounds"] = block["row_bounds"][:i]
                 block["spans"] = [s for s in block["spans"] if s[0] + s[2] <= i]

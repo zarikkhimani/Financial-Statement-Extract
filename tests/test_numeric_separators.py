@@ -108,6 +108,79 @@ def test_html_cell_boundary_preserves_grouped_text_and_a_blank_period(tmp_path):
         book.close()
 
 
+@pytest.mark.parametrize(("amount", "expected_status", "expected_value"), [
+    pytest.param("1.250,50", "PARSE_ERROR", None, id="unsupported-separators"),
+    pytest.param("1,250.50", "NUMERIC", 1250.50, id="supported-separators"),
+])
+def test_html_note_column_and_blank_period_keep_revenue_under_its_year(tmp_path, amount, expected_status, expected_value):
+    source = tmp_path / "income-with-notes.htm"
+    source.write_text(f"""<h2>Statements of Income</h2><table>
+<tr><th>Years ended December 31</th><th>Note</th><th>2025</th><th>2024</th></tr>
+<tr><td>Revenue</td><td>7</td><td>{amount}</td><td></td></tr>
+<tr><td>Net income</td><td></td><td>30</td><td>25</td></tr></table>""", encoding="utf-8")
+
+    result, _ = extract_filing(source, output_dir=tmp_path)
+    source_table, = result.statement_tables
+    assert source_table["rows"][:2] == [
+        ["Years ended December 31", "Note", "2025", "2024"],
+        ["Revenue", "7", amount, ""],
+    ]
+    revenue_cells = [
+        (cell["period"], cell["raw_value"], cell["parse_status"], cell["parsed_value"])
+        for cell in result.parsed_cells if cell["raw_item"] == "Revenue"
+    ]
+    assert revenue_cells == [
+        ("2025", amount, expected_status, expected_value),
+        ("2024", "", "BLANK", None),
+    ]
+    income = result.statements["IncomeStatement"]
+    assert income.loc[income["RawItem"] == "Revenue", "Note"].tolist() == ["7"]
+    warning_scopes = [row["Scope"] for row in result.financial_audit_rows
+                      if row["Check"] == "Numeric parsing" and row["Status"] == "WARN"]
+    assert warning_scopes == (["IncomeStatement: Revenue / 2025"] if expected_status == "PARSE_ERROR" else [])
+
+
+def test_html_additional_table_uses_its_own_years_and_note_column(tmp_path):
+    source = tmp_path / "two-income-tables.htm"
+    source.write_text("""<h2>Statements of Income</h2><p>Year ended December 31, 2025</p>
+<table><tr><th></th><th>Note</th><th>2024</th><th>2025</th></tr>
+<tr><td>Revenue</td><td>7</td><td>2023</td><td>2022</td></tr>
+<tr><td>Net income</td><td></td><td>60</td><td>50</td></tr></table>
+<table><tr><th>Description</th><th>2025</th><th>2024</th><th>2023</th><th>Notes</th></tr>
+<tr><td>Cost of sales</td><td>35</td><td>40</td><td>45</td><td>8(a)</td></tr>
+<tr><td>Operating expenses</td><td>10</td><td>12</td><td>15</td><td></td></tr></table>""", encoding="utf-8")
+
+    result, _ = extract_filing(source, output_dir=tmp_path)
+    income = result.statements["IncomeStatement"]
+    first, second = result.statement_tables
+    assert first["rows"][0] == ["", "Note", "2024", "2025"]
+    assert second["rows"][0] == ["Description", "2025", "2024", "2023", "Notes"]
+    assert income.attrs["period_labels"] == ["2024", "2025", "2023"]
+    assert income.set_index("RawItem").loc["Cost of sales", "Note"] == "8(a)"
+    assert [(c["period"], c["parsed_value"]) for c in result.parsed_cells if c["raw_item"] == "Revenue"] == [
+        ("2024", 2023), ("2025", 2022),
+    ]
+    assert [(c["period"], c["parsed_value"]) for c in result.parsed_cells if c["raw_item"] == "Cost of sales"] == [
+        ("2025", 35), ("2024", 40), ("2023", 45),
+    ]
+
+
+def test_html_period_cells_preserve_a_missing_marker_and_reject_two_printed_amounts(tmp_path):
+    source = tmp_path / "period-cells.htm"
+    source.write_text("""<h2>Statements of Income</h2><table>
+<tr><th>Description</th><th>Note</th><th></th><th>2025</th><th>2024</th></tr>
+<tr><td>Revenue</td><td>7</td><td></td><td>10<br>20</td><td>7</td></tr>
+<tr><td>Cost of sales</td><td>8</td><td>$</td><td>N/A</td><td>15</td></tr></table>""", encoding="utf-8")
+
+    result, _ = extract_filing(source, output_dir=tmp_path)
+    assert [(c["raw_value"], c["parse_status"], c["parsed_value"]) for c in result.parsed_cells] == [
+        ("10 20", "PARSE_ERROR", None), ("7", "NUMERIC", 7),
+        ("N/A", "NA", None), ("15", "NUMERIC", 15),
+    ]
+    stacked, = (c for c in result.normalized_table_cells if c["raw_text"] == "10 20")
+    assert (stacked["parse_status"], stacked["parsed_value"]) == ("PARSE_ERROR", None)
+
+
 def test_html_spacer_columns_preserve_both_periods(tmp_path):
     source = tmp_path / "spacers.htm"
     source.write_text("""<h2>Statements of Income</h2><table>

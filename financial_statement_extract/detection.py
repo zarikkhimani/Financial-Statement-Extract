@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 
 from models import StatementPage, StatementPagePlan
 from normalization import SOURCE_NUMBER_BODY, normalize_financial_text
-from structure import detect_statement_heading_type
+from structure import DATE_RE, YEAR_RE, detect_statement_heading_type
 
 CORE = {"IncomeStatement", "BalanceSheet", "CashFlowStatement"}
 NUMBER = rf"(?:[$€£]?\s*\(?[-+\u2212]?{SOURCE_NUMBER_BODY}\)?%?|[\u2014\u2013-])"
@@ -32,8 +32,18 @@ CUES = {
 }
 
 
-def is_section_boundary(line: str) -> bool:
-    return bool(BOUNDARY.search(normalize_financial_text(line)))
+def is_section_boundary(line: str, *, html_cells: list[str] | None = None) -> bool:
+    if not BOUNDARY.search(normalize_financial_text(line)):
+        return False
+    if html_cells:
+        # A separate Note column followed by year headings is part of the
+        # statement. A heading such as "Note 7. Revenue" still ends it.
+        headers = [cell for cell in html_cells if cell]
+        if (len(headers) > 1 and headers[0].casefold() == "note" and YEAR_RE.match(headers[1])
+                and all(YEAR_RE.fullmatch(cell) or DATE_RE.fullmatch(cell) or len(YEAR_RE.findall(cell)) > 1
+                        or cell.casefold() in {"description", "item", "line item"} for cell in headers[1:])):
+            return False
+    return True
 
 
 def financial_rows(text: str) -> list[str]:
