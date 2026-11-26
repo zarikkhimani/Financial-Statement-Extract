@@ -12,12 +12,18 @@ from types import SimpleNamespace
 import pdfplumber
 
 from config import STATEMENT_TITLES
+from financial_statement_extract.table_layout import grid_has_data
 from models import PartialExtractionIssue, StatementPagePlan
-from normalization import normalize_financial_text
-from structure import detect_statement_heading_type, normalize_title
+from normalization import normalize_financial_text, parse_numeric_token
+from statements import _is_non_data_header
+from structure import DATE_RE, detect_statement_heading_type, normalize_title
 
 
-KINDS = {"BalanceSheet", "IncomeStatement", "CashFlowStatement"}
+STATEMENT_NAMES = {
+    "BalanceSheet": "Balance Sheet",
+    "IncomeStatement": "Income Statement",
+    "CashFlowStatement": "Cash Flow Statement",
+}
 PREFIXES = ("", "consolidated ", "condensed ", "condensed consolidated ", "combined ")
 CASH_TITLES = ("statement of cash flow", "statements of cash flow")
 
@@ -28,7 +34,7 @@ def _glyphs(text):
 
 COMPACT_TITLES = {
     _glyphs(prefix + title).casefold(): kind
-    for kind in KINDS
+    for kind in STATEMENT_NAMES
     for title in (*STATEMENT_TITLES[kind], *(CASH_TITLES if kind == "CashFlowStatement" else ()))
     for prefix in PREFIXES
 }
@@ -38,6 +44,10 @@ def _heading_kind(text):
     # The singular source heading is accepted only inside this recovery path.
     return detect_statement_heading_type(text) or (
         "CashFlowStatement" if normalize_title(text) in CASH_TITLES else None)
+
+
+def _page_table_ids(cells, page):
+    return tuple(dict.fromkeys(cell["table_id"] for cell in cells if cell.get("source_page") == page))
 
 
 @dataclass
@@ -110,13 +120,12 @@ def prepare_statement_spacing_recovery(pdf_path, rows, cells, plan):
             records.append(replace(page, role="unknown", statement_type="", source_title="",
                                    statement_types=(), confidence=0.0,
                                    evidence=("Excluded from formatted statements; original raw data retained",)))
-            ids = tuple(dict.fromkeys(cell["table_id"] for cell in cells if cell.get("source_page") == page.page))
             partial.append(PartialExtractionIssue(
                 code="statement_spacing_unresolved_page", section="Unclassified selected page",
                 detail="A safe upright statement heading and unchanged line content could not be established. "
                        "This page is excluded from formatted statements and analytical mappings. "
                        "Original text and table candidates remain in raw output; review the source page.",
-                pages=(page.page,), table_ids=ids))
+                pages=(page.page,), table_ids=_page_table_ids(cells, page.page)))
     return SpacingRecovery(recovered, replace(plan, pages=tuple(records)), partial, audit)
 
 
@@ -139,3 +148,57 @@ def audit_recovered_balance(recovery, statements):
                 pages=(page.page,),
                 table_ids=tuple(table["table_id"] for table in tables if table.get("source_page") == page.page)))
     return audit, partial
+
+
+def _grid_has_statement_rows(table):
+    if "row_kinds" in table:
+        return any(kind == "data" and any(row) for kind, row in zip(table["row_kinds"], table["rows"]))
+    # A date followed by a second year can look like a labelled amount row.
+    body = [row for row in table["rows"]
+            if not _is_non_data_header(DATE_RE.sub(" ", " ".join(map(str, row))).strip(" ,"))]
+    return grid_has_data({"rows": body}) or any(
+        row[0] and any(parse_numeric_token(value).status in {"DASH", "NA", "NM"} for value in row[1:])
+        for row in body
+    )
+
+
+def _exported_row_pages(kind, frame):
+    if frame is None:
+        return set()
+    tables = frame.attrs.get("source_tables", [])
+    # The PDF writer always renders income from parsed rows. Other statements
+    # use their attached grids exclusively when any are available.
+    if kind != "IncomeStatement" and tables:
+        return {t["source_page"] for t in tables if _grid_has_statement_rows(t)}
+    periods = frame.attrs.get("period_labels", [])
+    if not periods or not {"RowType", "SourcePage", *periods}.issubset(frame.columns):
+        return set()
+    return set(frame.loc[frame["RowType"] == "Data", "SourcePage"].dropna())
+
+
+def reconcile_recovered_statements(recovery, statements, raw_cells):
+    """Keep usable statements and record exactly which verified pages supplied rows."""
+    verified = recovery.recovered_pages
+    pages = [page for page in recovery.plan.pages if page.page in verified]
+    coverage = {}
+    for kind in dict.fromkeys(page.statement_type for page in pages):
+        expected = {page.page for page in pages if page.statement_type == kind}
+        exported = _exported_row_pages(kind, statements.get(kind))
+        coverage.update({(page, kind): page in exported for page in expected})
+        if not expected.intersection(exported):
+            # A heading-only frame would otherwise create a sheet, or block a
+            # usable sibling at the PDF income-period check.
+            statements.pop(kind, None)
+
+    audit, partial = audit_recovered_balance(recovery, statements)
+    balance_issue_pages = {page for issue in partial for page in issue.pages}
+    for page in pages:
+        kind = page.statement_type
+        if coverage[page.page, kind] or page.page in balance_issue_pages:
+            continue
+        partial.append(PartialExtractionIssue(
+            code="statement_spacing_missing_rows", section=STATEMENT_NAMES[kind], pages=(page.page,),
+            detail=f'The heading "{page.source_title}" was recovered. No financial rows from this page '
+                   'could be exported to the statement. Review the source PDF page.',
+            table_ids=_page_table_ids(raw_cells, page.page)))
+    return coverage, audit, partial

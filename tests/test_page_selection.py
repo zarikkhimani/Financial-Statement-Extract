@@ -6,6 +6,7 @@ from financial_statement_extract.page_selection import (
     MANUAL_REVIEW_LIMIT, build_page_plan, resolve_page_plan, strict_page_numbers,
 )
 from models import PageSelectionReviewRequired
+from pdf_fixture import write_text_pdf
 
 
 def text_row(page, text, **extra):
@@ -186,26 +187,7 @@ def test_real_pdf_text_and_table_engines_complete_with_page_plan(tmp_path):
              "Revenue 300 250", "Net income 30 20"]
     stream = ("BT /F1 12 Tf 50 740 Td 20 TL " +
               " T* ".join(f"({line}) Tj" for line in lines) + " ET").encode("ascii")
-    objects = [
-        b"<< /Type /Catalog /Pages 2 0 R >>",
-        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
-        b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
-        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-        f"<< /Length {len(stream)} >>\nstream\n".encode() + stream + b"\nendstream",
-    ]
-    document = bytearray(b"%PDF-1.4\n")
-    offsets = [0]
-    for index, obj in enumerate(objects, 1):
-        offsets.append(len(document))
-        document.extend(f"{index} 0 obj\n".encode() + obj + b"\nendobj\n")
-    start = len(document)
-    document.extend(b"xref\n0 6\n0000000000 65535 f \n")
-    for offset in offsets[1:]:
-        document.extend(f"{offset:010d} 00000 n \n".encode())
-    document.extend(f"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n".encode())
-    source = tmp_path / "real-engine-smoke.pdf"
-    source.write_bytes(document)
+    source = write_text_pdf(tmp_path / "real-engine-smoke.pdf", [stream])
     # Isolate native PDF engine execution from later Tk initialization. On this
     # Windows runtime their shared-process order can cause Tcl file-open errors.
     completed = subprocess.run([sys.executable, "-c", """

@@ -226,3 +226,43 @@ def test_missing_balance_grid_is_not_reported_complete(monkeypatch):
     recovery = prepare(monkeypatch, text_rows(lines), FakePage(lines))
     audit, partial = spacing.audit_recovered_balance(recovery, {})
     assert audit[0]["Status"] == "FAIL" and partial[0].table_ids == ()
+
+
+def test_missing_cash_flow_page_is_scoped_to_its_displayed_grid(monkeypatch):
+    lines = ["CONSOLIDATED STATEMENTS OF CASH FLOWS", "Year Ended December 31,", "2026 2025",
+             "Net cash from operating activities 10 9"]
+    rows = text_rows(lines) + text_rows(lines, page=2)
+    recovery = prepare(monkeypatch, rows, FakePage(lines), FakePage(lines))
+    statements = parse_financial_statements(recovery.rows)[0]
+    cash = statements["CashFlowStatement"]
+    assert set(cash["SourcePage"]) == {1, 2}
+    header = ["Year ended December 31,", "2026", "2025"]
+    cash.attrs["source_tables"] = [
+        dict(table_id="first", source_page=1, rows=[header, ["December 31,", "2026", "2025"]]),
+        dict(table_id="second", source_page=2, rows=[header, ["Net cash from operating activities", "-", "N/A"]]),
+    ]
+    cells = [dict(table_id="first", source_page=1)] * 2 + [dict(table_id="second", source_page=2)]
+    coverage, _, partial = spacing.reconcile_recovered_statements(recovery, statements, cells)
+    assert statements["CashFlowStatement"] is cash
+    assert coverage == {(1, "CashFlowStatement"): False, (2, "CashFlowStatement"): True}
+    assert [(issue.section, issue.pages, issue.table_ids) for issue in partial] == [
+        ("Cash Flow Statement", (1,), ("first",))]
+
+
+def test_income_grid_without_parsed_periods_preserves_usable_cash_flow(monkeypatch):
+    import pandas as pd
+
+    income = ["CONSOLIDATED STATEMENTS OF OPERATIONS"]
+    cash = ["CONSOLIDATED STATEMENTS OF CASH FLOWS", "Year Ended December 31,", "2026 2025",
+            "Net cash from operating activities 10 9"]
+    rows = text_rows(income) + text_rows(cash, page=2)
+    recovery = prepare(monkeypatch, rows, FakePage(income), FakePage(cash))
+    statements = parse_financial_statements(recovery.rows)[0]
+    income_grid = dict(table_id="income", source_page=1, rows=[["Revenue", "300", "250"]])
+    income_frame = pd.DataFrame([{"RawItem": "Revenue", "RowType": "Data"}])
+    income_frame.attrs.update(source_tables=[income_grid], period_labels=[])
+    statements["IncomeStatement"] = income_frame
+    coverage, _, partial = spacing.reconcile_recovered_statements(recovery, statements, [])
+    assert set(statements) == {"CashFlowStatement"}
+    assert coverage == {(1, "IncomeStatement"): False, (2, "CashFlowStatement"): True}
+    assert [(issue.section, issue.pages) for issue in partial] == [("Income Statement", (1,))]

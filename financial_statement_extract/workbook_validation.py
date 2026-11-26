@@ -293,7 +293,7 @@ def audit_recovered_statement(kind, tables):
     return checks
 
 
-def audit_selected_page_coverage(result, *, balance_text_rows=None):
+def audit_selected_page_coverage(result, *, balance_text_rows=None, recovered_coverage=None):
     plan = result.page_plan
     if plan is None:
         return [issue('Selected statement page coverage', 'Document', 'NOT_TESTED', 'No PDF page plan is available; selected-page completeness was not checked.')]
@@ -307,9 +307,16 @@ def audit_selected_page_coverage(result, *, balance_text_rows=None):
                 checks.append(issue('Selected statement page coverage', f'Page {page.page}', 'WARN', 'Selected page has no recognized statement owner. Review it for omitted content.'))
                 continue
             frame = result.statements.get(kind)
-            present = frame is not None and any(t.get('source_page') == page.page for t in frame.attrs.get('source_tables', []))
+            if recovered_coverage is not None and (page.page, kind) in recovered_coverage:
+                present = recovered_coverage[page.page, kind]
+                detail = ('The exported statement contains financial rows from this page. Row completeness is checked separately.'
+                          if present else 'No financial rows from this page reached the exported statement.')
+            else:
+                present = frame is not None and any(t.get('source_page') == page.page for t in frame.attrs.get('source_tables', []))
+                detail = ('A statement table is attached to the exported sheet; row completeness is checked separately.'
+                          if present else 'A selected statement page has no table attached to an exported sheet.')
             checks.append(issue('Selected statement page coverage', f'Page {page.page} / {kind}', 'PASS' if present else 'FAIL',
-                                'A statement table is attached to the exported sheet; row completeness is checked separately.' if present else 'A selected statement page has no table attached to an exported sheet.'))
+                                detail))
             if kind == 'BalanceSheet':
                 checks.append(audit_balance_completeness(result, frame, page.page, source_rows=balance_text_rows))
             elif present:

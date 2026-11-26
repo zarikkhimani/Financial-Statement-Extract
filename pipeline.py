@@ -344,9 +344,12 @@ def extract_pdf_to_workbook(
         path, statement_tables, statements.get("BalanceSheet"), page_plan, balance_text)
     layout_issues.extend(balance_audit)
     verified_balance_text = balance_text if statement_tables is not original_tables and spacing_recovery is not None else None
+    recovered_coverage = {}
     if spacing_recovery is not None:
-        from financial_statement_extract.statement_spacing import audit_recovered_balance
-        spacing_audit, spacing_partial = audit_recovered_balance(spacing_recovery, statements)
+        from financial_statement_extract.statement_spacing import reconcile_recovered_statements
+        recovered_coverage, spacing_audit, spacing_partial = reconcile_recovered_statements(
+            spacing_recovery, statements, raw_table_cells)
+        statement_tables = [table for table in statement_tables if table["statement_type"] in statements]
         layout_issues.extend(spacing_audit)
         partial_issues.extend(spacing_partial)
     # More tokens alone can still produce a less usable grid (for example a
@@ -419,7 +422,8 @@ def extract_pdf_to_workbook(
     )
 
     from financial_statement_extract.workbook_validation import audit_selected_page_coverage
-    result.extraction_audit_rows.extend(audit_selected_page_coverage(result, balance_text_rows=verified_balance_text))
+    result.extraction_audit_rows.extend(audit_selected_page_coverage(
+        result, balance_text_rows=verified_balance_text, recovered_coverage=recovered_coverage))
 
     destination = (
         normalize_path(output_dir, allow_nonlocal_paths=allow_nonlocal_paths)
