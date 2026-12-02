@@ -1,0 +1,125 @@
+diff --git a/corp.py b/corp.py
+--- a/corp.py
++++ b/corp.py
+@@ -126,33 +126,99 @@
+                     if re.fullmatch(r'[+-]?[0-9,.]+',v[i]):v[i]+='%'
+         tabs.append(tab(y,heading,rr,scope))
+     return tabs
++
++
++def eagle_page_headings(page):
++    """Read nested schedule headings and the superscripts on those lines."""
++    owners = {}
++    headings = []
++    for block in page.get_text("dict")["blocks"]:
++        for line in block.get("lines", []):
++            spans = [span for span in line["spans"] if span["text"].strip()]
++            if not spans:
++                continue
++            first = spans[0]
++            first_box = fz.Rect(first["bbox"]) * page.rotation_matrix
++            # Section labels are set to the left of the indented issuer names.
++            if first_box.x0 >= 70 or not first["text"].strip()[0].isalpha():
++                continue
++            label = "".join(s["text"] for s in line["spans"]).strip()
++            for span in spans[1:]:
++                marker = span["text"].strip()
++                if span["size"] < first["size"] and re.fullmatch(r"(?:\(\d+\))+", marker):
++                    box = fz.Rect(span["bbox"]) * page.rotation_matrix
++                    owners[(box.x0, box.y0, marker)] = label
++            if label.startswith("Total "):
++                continue
++            # Three printed indentation levels distinguish class, industry, and country.
++            # A wrapped class heading uses the industry indentation but keeps its heavier font.
++            if abs(first_box.x0 - 55.4) < 1 and first["font"].endswith("Medium"):
++                heading = re.match(r"^(.+?)\s+[-\u2013\u2014]\s+\(?\d", label)
++                if heading:
++                    headings.append((first_box.y0, 0, heading[1]))
++            elif first["font"].endswith("Regular"):
++                label = label.removesuffix(" (continued)")
++                if abs(first_box.x0 - 60.9) < 1:
++                    headings.append((first_box.y0, 1, label))
++                elif abs(first_box.x0 - 66.4) < 1:
++                    headings.append((first_box.y0, 2, label))
++    return owners, sorted(headings)
++
++
++def eagle_heading_notes(page):
++    return eagle_page_headings(page)[0]
++
++
++def eagle_classifications(page_number, headings, issuers):
++    """Resolve each printed issuer's headings, starting afresh on each page."""
++    asset_class = industry = country = None
++    index = 0
++    for issuer in issuers:
++        while index < len(headings) and headings[index][0] < issuer.y:
++            _, level, label = headings[index]
++            if level == 0:
++                asset_class, industry, country = label, None, None
++            elif level == 1:
++                industry, country = label, None
++            else:
++                country = label
++            index += 1
++        if not (asset_class and industry and country):
++            raise ValueError(f"Incomplete headings on PDF page {page_number} above {issuer.t!r}")
++        yield asset_class, industry, country
++
++
+ def eagle(name,r):
+     h=['Issuer','Investment description','Acquisition date','Principal amount or shares','Cost ($)','Fair value ($)','PDF page']
+     rows=[];fx=[]
+     with pdf(name) as dd:
+         for n in range(6,12):
+-            sp=[s for s in getspans(dd[n-1]) if s.x>44 and s.x<584 and not re.fullmatch(r'[.\s]+|\$',s.t)]
++            page = dd[n-1]
++            heading_notes, headings = eagle_page_headings(page)
++            sp=[s for s in getspans(page) if s.x>44 and s.x<584 and not re.fullmatch(r'[.\s]+|\$',s.t)]
+             cuts=[204,413 if n<9 else 409,451 if n<9 else 448,496,539]
+             dates=[s for s in sp if cuts[1]<=s.x<cuts[2] and re.fullmatch(r'\d{1,2}/\d{1,2}/\d{4}',s.t)]
+             dates.sort(key=lambda s:s.y)
+             issuers=sorted([s for s in sp if abs(s.x-72)<1.5 and s.size>5 and dates[0].y-15<=s.y<=dates[-1].y+1],key=lambda v:v.y)
+             starts=sorted([s for s in sp if 206<s.x<211 and s.size>5 and dates[0].y-15<=s.y<=dates[-1].y+1],key=lambda v:v.y)
+             assert len(issuers)==len(starts)==len(dates),(n,len(issuers),len(starts),len(dates))
+-            for ix,(s,issuer,desc) in enumerate(zip(dates,issuers,starts)):
++            classifications = eagle_classifications(n, headings, issuers)
++            for ix,(s,issuer,desc,classification) in enumerate(zip(dates,issuers,starts,classifications,strict=True)):
+                 cur=[v for v in sp if v.x>=cuts[1] and abs(v.y-s.y)<=2.45]
+                 ds=[v for v in sp if v.x>=204 and v.x<cuts[1] and desc.y-2.1<=v.y<(starts[ix+1].y-2.1 if ix+1<len(starts) else max(s.y,desc.y)+8) and v.size<=6]
+                 names=[v for v in sp if 70<=v.x<202 and issuer.y-.3<=v.y<(issuers[ix+1].y-.5 if ix+1<len(issuers) else max(s.y,issuer.y)+8) and (v is issuer or abs(v.x-77)<1.5) and v.size<=6]
+                 v=cellrow(cur,cuts)
+-                v[0]=re.sub(r'(?:\s*\.\s*){2,}$','',textify(names)).strip()
+-                v[1]=textify(ds)
+-                commitments=n==11 and any(v0.t.startswith('Unfunded Investment Commitments') and v0.y<s.y for v0 in sp)
+-                rows.append(v+[n,'Unfunded commitment' if commitments else 'Investment'])
++                # A leader dot follows whitespace. The period in "Ltd." belongs to the name.
++                v[0] = re.sub(r'(?:\s+\.)+$', '', textify(names).strip())
++                v[1] = textify([span for span in ds if (span.x, span.y, span.t) not in heading_notes])
++                position_type = 'Unfunded commitment' if classification[0] == 'Unfunded Investment Commitments' else 'Investment'
++                rows.append(v + [n, position_type, *classification])
+         sp=getspans(dd[12])
+         a=[s for s in sp if 380<s.x<425 and re.fullmatch(r'\d{1,2}/\d{1,2}/\d{4}',s.t)]
+         for s in a:
+             vals=cellrow([v for v in sp if abs(v.y-s.y)<1.2 and v.t!='$'],[116,185,220,285,377,442,505])
+             fx.append(vals)
+-    return [tab('Holdings',h+['Position type'],rows,'March 31, 2026, PDF pages 6-11. Includes dated positions and unfunded commitments.'),tab('Currency forwards',['Purchased currency','Purchased amount','Sold currency','Sold amount','Counterparty','Acquisition date','Settlement date','Fair value ($)'],fx,'March 31, 2026, PDF page 13.')]
++    return [tab('Holdings',h+['Position type','Asset class','Industry','Country of risk'],rows,'March 31, 2026, PDF pages 6-11. Includes dated positions and unfunded commitments.'),tab('Currency forwards',['Purchased currency','Purchased amount','Sold currency','Sold amount','Counterparty','Acquisition date','Settlement date','Fair value ($)'],fx,'March 31, 2026, PDF page 13.')]
+ if __name__=='__main__':
+  import traceback
+  for k in ('Golub','BlackRock','Eagle Point'):
+diff --git a/deliver.py b/deliver.py
+--- a/deliver.py
++++ b/deliver.py
+@@ -55,8 +55,9 @@
+     if 'BlackRock' in name:
+         for t,expected in zip(tabs,[(1035050829,1040393586),(398929289,400926373)]):assert amounts(t['rows'],[11,12])==expected
+     if 'Eagle' in name:
+-        assert amounts([v for v in rr if v[-1]=='Investment'],[4,5])==(1497110101,1057772184)
+-        assert amounts([v for v in rr if v[-1]=='Unfunded commitment'],[4,5])==(0,-193787)
++        position_type = tabs[0]['headers'].index('Position type')
++        assert amounts([v for v in rr if v[position_type]=='Investment'],[4,5])==(1497110101,1057772184)
++        assert amounts([v for v in rr if v[position_type]=='Unfunded commitment'],[4,5])==(0,-193787)
+     if 'Claros' in name:assert amounts(rr,[3,4,5])==(9150041,7380506,7329411)
+     if 'SCRT' in name:assert amounts(rr,[1,2,3])==tuple(map(Decimal,('543838.43','134767.18','663760.62')))
+     if 'Town' in name:
