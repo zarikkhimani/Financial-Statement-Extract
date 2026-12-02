@@ -364,7 +364,8 @@ def _parse_statement_section(statement_type: str, section_rows: list[dict], comp
     income_layout = None
     source_headers = any("source_period_labels" in row for row in section_rows)
     if statement_type == "ScheduleOfInvestments":
-        period_labels = detect_schedule_value_headers(section_rows) or detect_period_labels(section_rows)
+        physical = next((r["source_period_labels"] for r in section_rows if r.get("schedule_value_headers")), [])
+        period_labels = physical or detect_schedule_value_headers(section_rows) or detect_period_labels(section_rows)
     elif source_headers:
         table_periods = []
         for _, group in groupby(section_rows, key=lambda r: r.get("source_table_id")):
@@ -410,8 +411,15 @@ def _parse_statement_section(statement_type: str, section_rows: list[dict], comp
 
     n_periods = len(period_labels)
     current_context = "GENERAL"
-    body_rows = [row for index, row in enumerate(section_rows)
-                 if not income_layout or index not in income_layout.header_indices]
+    skip_rows = set(income_layout.header_indices) if income_layout else set()
+    if skip_rows and not statement_title:
+        # Without a title, an issuer or running navigation line before the
+        # period columns must not become part of the first financial row.
+        first_period = min(skip_rows)
+        skip_rows.update(index for index, row in enumerate(section_rows[:first_period])
+                         if normalize_financial_text(row.get("raw_text", "")).casefold()
+                         in {"table of contents", company_name.casefold()})
+    body_rows = [row for index, row in enumerate(section_rows) if index not in skip_rows]
     if statement_type == "PartnersCapital":
         condensed = _fund_rollforward_rows(body_rows, period_labels, issues)
     else:

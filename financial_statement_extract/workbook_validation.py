@@ -72,7 +72,9 @@ def audit_balance_completeness(result, frame, page, *, source_rows=None):
                      'Balance-sheet completeness is unverified: assets, liabilities and equity/net assets '
                      'could not all be identified in the source body.')
     rows = [row for table in tables for row in table.get('rows', [])]
-    missing_sections = required - _balance_sections([row[0] for row in rows if row])
+    # Source grids may have a blank indentation cell to the left of the label.
+    leftmost_labels = [next((cell for cell in row if cell is not None and str(cell).strip()), '') for row in rows]
+    missing_sections = required - _balance_sections(leftmost_labels)
     expected = _body_tokens(' '.join(body))
     actual = _body_tokens(' '.join(str(cell) if cell is not None else '' for row in rows for cell in row))
     missing = expected - actual

@@ -31,6 +31,8 @@ def scan_pdf_statements(path: Path):
     guidance, companion, warnings = matching_html_guidance(path, texts)
     plan = detect_statement_plan(texts, str(path), unreadable_pages=unreadable,
                                  guidance=guidance, guidance_source=companion, guidance_warnings=warnings)
+    audit.extend({"Check": "Statement selection", "Scope": "Document", "Status": "WARN", "Detail": warning}
+                 for warning in plan.warnings if warning.startswith("Contents page "))
     return plan, raw_rows, audit
 
 
@@ -46,8 +48,16 @@ def statement_rows_from_plan(rows, plan):
         record = records[page]
         kind, title = record.statement_type, record.source_title
         headings = {index: (t, name) for index, t, name in source_headings([row["raw_text"] for row in page_rows])}
+        if plan.detection_source == "manual":
+            # The manual parser already handles single-line titles and retains
+            # explicitly selected, unclassified source text for spacing recovery.
+            if headings and all("\n" not in name for _, name in headings.values()) or (
+                    not headings and (record.role != "data" or not kind)):
+                result.extend(page_rows)
+                continue
         for index, row in enumerate(page_rows):
-            if is_section_boundary(row["raw_text"]):
+            previous = page_rows[index - 1]["raw_text"] if index else ""
+            if is_section_boundary(row["raw_text"], previous_line=previous):
                 break
             if index in headings:
                 kind, title = headings[index]

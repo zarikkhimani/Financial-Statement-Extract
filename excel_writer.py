@@ -3,7 +3,10 @@ from __future__ import annotations
 import re
 import math
 from decimal import Decimal
+from itertools import count
+from os.path import lexists
 from pathlib import Path
+from typing import BinaryIO
 
 import pandas as pd
 
@@ -44,15 +47,18 @@ RAW_METHOD_SHEETS = (
 )
 
 
-def ensure_unique_filename(path: Path) -> Path:
-    if not path.exists():
-        return path
-    counter = 1
-    while True:
-        candidate = path.with_name(f"{path.stem}_{counter}{path.suffix}")
-        if not candidate.exists():
-            return candidate
-        counter += 1
+def _open_unique_workbook(path: Path) -> BinaryIO:
+    candidate = path
+    for suffix in count(1):
+        try:
+            return candidate.open("xb")
+        except FileExistsError:
+            pass
+        except PermissionError:
+            # Windows can report access denied for an occupied name, including a directory.
+            if not lexists(candidate):
+                raise
+        candidate = path.with_name(f"{path.stem}_{suffix}{path.suffix}")
 
 
 def safe_filename_component(text: str) -> str:
@@ -126,14 +132,18 @@ def _write_statement_sheet(writer, statement_type: str, df: pd.DataFrame, *, use
         and not source_title.startswith("'") and not source_title.endswith("'")
         and source_title.casefold() not in existing | {"history", "review"}
     )
-    cash_blocks = df.attrs.get("source_tables", [])
-    formatted_cash = (statement_type == "CashFlowStatement" and cash_blocks
-                      and all(t.get("flavor") == "cash_flow_text" for t in cash_blocks))
-    formatted_balance = (statement_type == "BalanceSheet" and cash_blocks
-                         and all(t.get("flavor") == "balance_geometry" for t in cash_blocks))
-    formatted_equity = (statement_type in {"PartnersCapital", "StockholdersEquityStatement"} and cash_blocks
-                        and all(t.get("flavor") == "equity_geometry" for t in cash_blocks))
+    source_tables = df.attrs.get("source_tables", [])
+    formatted_cash = (statement_type == "CashFlowStatement" and source_tables
+                      and all(t.get("flavor") == "cash_flow_text" for t in source_tables))
+    formatted_balance = (statement_type == "BalanceSheet" and source_tables
+                         and all(t.get("flavor") == "balance_geometry" for t in source_tables))
+    formatted_equity = (statement_type in {"PartnersCapital", "StockholdersEquityStatement"} and source_tables
+                        and all(t.get("flavor") == "equity_geometry" for t in source_tables))
+    identified_schedule = statement_type == "ScheduleOfInvestments" and (
+        source_title or any(t.get("flavor") == "schedule_geometry" for t in source_tables))
     fallback_name = STATEMENT_SHEET_NAMES.get(statement_type) if not use_source_grids or formatted_cash or formatted_balance else None
+    if identified_schedule or df.attrs.get("use_unresolved_source_grid"):
+        fallback_name = STATEMENT_SHEET_NAMES[statement_type]
     if formatted_equity:
         fallback_name = "Changes in Net Assets" if "net assets" in source_title.lower() else "Changes in Equity"
     sheet_name = source_title if valid_title else fallback_name or f"Statement {len(writer.sheets) + 1}"
@@ -623,30 +633,33 @@ def write_extraction_workbook(
     allow_nonlocal_paths: bool = False,
 ) -> Path:
     partial_rows = result.partial_review_rows()
-    output = ensure_unique_filename(
-        normalize_path(output_path, allow_nonlocal_paths=allow_nonlocal_paths)
-    )
+    output = normalize_path(output_path, allow_nonlocal_paths=allow_nonlocal_paths)
     if not result.statements:
         raise ValueError("No financial statements were extracted; no workbook was created.")
     pdf_result = _is_pdf_result(result)
     income = result.statements.get("IncomeStatement")
-    if pdf_result and income is not None:
+    income_source_grid = (income is not None and income.attrs.get("use_unresolved_source_grid")
+                          and bool(income.attrs.get("source_tables")))
+    if pdf_result and income is not None and not income_source_grid:
         periods = income.attrs.get("period_labels", [])
         if not periods or any(period not in income.columns for period in periods):
             raise ValueError("PDF income statement periods could not be parsed; no workbook was created. "
                              "Review the source period headings before exporting.")
     output.parent.mkdir(parents=True, exist_ok=True)
 
-    with pd.ExcelWriter(
-        output,
-        engine="xlsxwriter",
-        engine_kwargs={
-            "options": {
-                "strings_to_formulas": False,
-                "strings_to_urls": False,
-            }
-        },
-    ) as writer:
+    with (
+        _open_unique_workbook(output) as stream,
+        pd.ExcelWriter(
+            stream,
+            engine="xlsxwriter",
+            engine_kwargs={
+                "options": {
+                    "strings_to_formulas": False,
+                    "strings_to_urls": False,
+                }
+            },
+        ) as writer,
+    ):
         first_worksheet = None
         statement_order = ["IncomeStatement", "CashFlowStatement", "BalanceSheet", "PartnersCapital", "ScheduleOfInvestments"]
         ordered_types = [statement_type for statement_type in statement_order if statement_type in result.statements]
@@ -658,7 +671,7 @@ def write_extraction_workbook(
             # retain source tables and raw method sheets for inspection.
             worksheet = _write_statement_sheet(
                 writer, statement_type, dataframe,
-                use_source_grids=not (pdf_result and statement_type == "IncomeStatement"),
+                use_source_grids=not (pdf_result and statement_type == "IncomeStatement" and not income_source_grid),
             )
             if statement_type == "BalanceSheet":
                 completeness = balance_completeness_status(result.financial_audit_rows + result.extraction_audit_rows)
@@ -726,7 +739,7 @@ def write_extraction_workbook(
             worksheet.set_column(0, LEFT_BLANK_COLUMNS - 1, 1)
         first_worksheet.activate()
 
-    return output
+    return Path(stream.name)
 
 
 def _write_review_checks(workbook, sheet, rows):

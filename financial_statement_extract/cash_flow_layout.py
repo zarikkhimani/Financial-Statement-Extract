@@ -7,7 +7,10 @@ This does not change the analytical concept mapping or any raw extraction grid.
 from __future__ import annotations
 
 from collections import Counter
+from pathlib import Path
 import re
+
+import pdfplumber
 
 from normalization import normalize_financial_text, parse_numeric_token
 from financial_statement_extract.detection import is_section_boundary
@@ -48,11 +51,83 @@ def _headers(rows):
     return headers
 
 
-def _page_blocks(source, page, title):
+ACTIVITY_HEADING = re.compile(r"^(?:cash flows? from )?(operating|investing|financing) activities:?$", re.I)
+SINGLE_DURATION = re.compile(
+    rf"^(?:for (?:the )?)?(?:(?:[a-z]+|\d+) )?(?:months?|quarters?|years?|periods?) ended {DATE_RE.pattern}$", re.I
+)
+
+
+def _single_amount_layout(source, page_number, path):
+    """Confirm a shared amount column below distinct activity headings on the physical PDF."""
+    sections = [(i, match.group(1).casefold()) for i, row in enumerate(source)
+                if (match := ACTIVITY_HEADING.fullmatch(row["raw_text"].strip()))]
+    if len({kind for _, kind in sections}) < 2 or not path or not Path(path).is_file():
+        return None
+    start = sections[0][0]
+    prefix = [r["raw_text"].strip() for r in source[:start]]
+    period, header_start = "", start
+    for i in range(max(0, start - 3), start):
+        caption = " ".join(prefix[i:])
+        if SINGLE_DURATION.fullmatch(caption):
+            period, header_start = caption, i
+            break
+    # An incomplete or multi-column period cue must not be relabeled as an
+    # undated single reporting period. Do not treat numbers in prose as dates.
+    if any(re.search(r"\b(?:months?|quarters?|years?|periods?) ended\b|^(?:19|20)\d{2}\b",
+                     line, re.I) or DATE_RE.search(line) for line in prefix[:header_start]):
+        return None
+    body = source[start:]
+    if any(_match_desc_first(row["raw_text"], 2) for row in body):
+        return None
+    with pdfplumber.open(path) as pdf:
+        lines = pdf.pages[page_number-1].extract_text_lines()
+    verified = []
+    ends, font_sizes = [], []
+    for record in body:
+        n = record["line_no"]
+        if not n or n > len(lines):
+            return None
+        line = lines[n-1]
+        text = record["raw_text"].strip()
+        if "".join(line["text"].split()) != "".join(text.split()):
+            return None
+        match = _match_desc_first(text, 1)
+        if not match:
+            # A detached amount can be a footer, another column, or an unlabeled
+            # row. Its relationship to the printed body cannot be recovered here.
+            if re.fullmatch(VALUE_TOKEN, text, re.I):
+                return None
+            continue
+        label, values = match
+        chars = [char for char in line["chars"] if char["text"].strip()]
+        label_text = "".join(label.split())
+        boundary = len(label_text)
+        # Require separately positioned label and value cells, including
+        # accounting-style currencies and parentheses split across PDF glyphs.
+        if (not 0 < boundary < len(chars)
+                or "".join(c["text"] for c in chars[:boundary]) != label_text
+                or "".join(c["text"] for c in chars[boundary:]) != "".join(values[0].split())
+                or chars[boundary]["x0"] - chars[boundary-1]["x1"] < chars[-1]["size"]):
+            return None
+        ends.append(chars[-1]["x1"])
+        font_sizes.append(chars[-1]["size"])
+        verified.append((n, _amounts(values)))
+    if len(verified) < 3 or max(ends) - min(ends) > min(font_sizes):
+        return None
+    return (header_start, start - 1, [period or "Period not stated"], ""), verified
+
+
+def _page_blocks(source, page, title, *, source_path=None):
     stop = next((i for i, row in enumerate(source) if is_section_boundary(row.get("raw_text", ""))
                  or re.match(r"^see (?:accompanying )?notes", row.get("raw_text", ""), re.I)), len(source))
     source = source[:stop]
     headers = _headers(source)
+    single_values = None
+    if not headers:
+        single = _single_amount_layout(source, page, source_path)
+        if single:
+            header, single_values = single
+            headers = [header]
     if not headers:
         raise CashFlowLayoutError("No explicit cash-flow period headings were found.")
     if any(_match_desc_first(row.get("raw_text", ""), len(headers[0][2])) for row in source[:headers[0][0]]):
@@ -130,6 +205,12 @@ def _page_blocks(source, page, title):
                                            for r in source[start:end+1]]))
     if not blocks:
         raise CashFlowLayoutError("No cash-flow data rows were recovered under source headings.")
+    if single_values is not None:
+        recovered = [(sources[-1]["line_no"], _amounts(row[1:])) for table in blocks
+                     for row, kind, sources in zip(table["rows"], table["row_kinds"], table["row_sources"])
+                     if kind == "data"]
+        if recovered != single_values:
+            raise CashFlowLayoutError("Recovered single-column rows disagree with the ordered PDF amounts.")
     return blocks
 
 
@@ -153,7 +234,7 @@ def recover_cash_flow_tables(tables, text_rows, page_plan):
         originals = [table for table in result if table.get("source_page") == page.page
                      and table.get("statement_type") == "CashFlowStatement"]
         try:
-            recovered = _page_blocks(source, page.page, page.source_title)
+            recovered = _page_blocks(source, page.page, page.source_title, source_path=page_plan.source_path)
             available = Counter(_amounts(row[1:]) for table in recovered
                                 for row, kind in zip(table["rows"], table["row_kinds"]) if kind == "data")
             # Overlapping candidates are alternative observations, not extra source
@@ -189,9 +270,12 @@ def recover_cash_flow_tables(tables, text_rows, page_plan):
             table["source_context"] = ([unit] if unit else []) + table["source_context"]
             table["source_table_ids"] = [t["table_id"] for t in originals]
         result = [table for table in result if table not in originals] + recovered
+        has_period = all(t["period_labels"] != ["Period not stated"] for t in recovered)
+        context = ("with section-specific source periods" if has_period
+                   else "in one verified source column with no printed period")
         issues.append({"Check": "Cash flow layout", "Scope": f"Page {page.page}", "Status": "INFO",
                        "Detail": f"Recovered {sum(k == 'data' for t in recovered for k in t['row_kinds'])} "
-                       "cash-flow rows with section-specific source periods. Raw table candidates remain unchanged."})
+                       f"cash-flow rows {context}. Raw table candidates remain unchanged."})
     if any(issue["Status"] == "WARN" for issue in issues):
         return tables, [issue for issue in issues if issue["Status"] == "WARN"]
     cash = [table for table in result if table.get("statement_type") == "CashFlowStatement"]

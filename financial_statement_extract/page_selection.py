@@ -8,7 +8,7 @@ import re
 from dataclasses import replace
 
 from models import PageSelectionReviewRequired, StatementPage, StatementPagePlan
-from structure import detect_statement_heading_type
+from financial_statement_extract.detection import page_evidence
 
 MANUAL_REVIEW_LIMIT = 50
 PAGE_POLICIES = ("review", "exact", "suggested")
@@ -38,6 +38,8 @@ def _blank(text: str, page: int) -> bool:
 
 
 def build_page_plan(source_path: str, rows: list[dict], requested: list[int], mode: str) -> StatementPagePlan:
+    from financial_statement_extract.statement_spacing import compact_heading_kinds
+
     by_page = {page: [] for page in requested}
     for row in rows:
         page = row.get("source_page")
@@ -47,31 +49,53 @@ def build_page_plan(source_path: str, rows: list[dict], requested: list[int], mo
     current_type = ""
     current_title = ""
     previous = None
+    in_disclosure = False
     for page, page_rows in by_page.items():
         if previous is not None and page != previous + 1:
             current_type = current_title = ""
+            in_disclosure = False
         previous = page
         lines = [str(row.get("raw_text", "")) for row in page_rows]
         text = "\n".join(lines)
-        headings = [(line, detect_statement_heading_type(line)) for line in lines[:30]]
-        heading = next(((line, kind) for line, kind in headings if kind), None)
-        if heading:
-            current_title, current_type = heading
-        numeric = sum(bool(re.search(r"\d", line) and re.search(r"[A-Za-z]", line)) for line in lines)
         unreadable = any(row.get("page_status") == "OCR_REQUIRED" for row in page_rows)
+        page_data = page_evidence(page, text, unreadable)
+        heading = next(iter(page_data.headings), None)
+        if page_data.opens_statement_section:
+            in_disclosure = False
+        inferred = "" if in_disclosure else page_data.infer_owner(current_type)
+        if heading:
+            _, current_type, current_title = heading
+        numeric = sum(bool(re.search(r"\d", line) and re.search(r"[A-Za-z]", line)) for line in lines)
         if unreadable or not page_rows:
             role, confidence, evidence = "unknown", 0.0, "No readable text; retained for review"
         elif not heading and _blank(text, page):
             role, confidence, evidence = "blank", 1.0, "Only a page number/footer rule or empty text"
+        elif page_data.boundary:
+            current_type = current_title = ""
+            role, confidence, evidence = "supporting", 0.9, "Section boundary; retained in manual selection"
         elif heading:
             role = "data" if numeric >= 2 else "title"
             confidence, evidence = 0.9, "Source statement heading"
-        elif re.search(r"(?im)^\s*notes to (?:the )?(?:condensed )?(?:consolidated )?financial statements", text):
+        elif current_type == "ScheduleOfInvestments" and page_data.schedule_explanation_only:
+            records.append(StatementPage(page, "supporting", confidence=0.9,
+                                         evidence=("Schedule footnote text without a holding table",)))
+            continue
+        elif compact_heading_kinds(lines):
+            # Prefer the existing verification of the PDF glyphs and spacing to
+            # guessing a section owner from either its body or a previous page.
             current_type = current_title = ""
-            role, confidence, evidence = "supporting", 0.9, "Notes heading; retained in manual selection"
+            role, confidence, evidence = "unknown", 0.3, "Joined heading words require spacing verification"
+        elif inferred:
+            if inferred != current_type or page_data.inferred_title:
+                current_type, current_title = inferred, page_data.inferred_title
+            role, confidence, evidence = "data", 0.85, "Financial statement identified from table rows"
         else:
             role, confidence, evidence = "unknown", 0.3, "Continuation not yet confirmed; retained"
-        records.append(StatementPage(page, role, current_type, current_title, confidence, (evidence,)))
+        kinds = tuple(dict.fromkeys(kind for _, kind, _ in page_data.headings)) if heading and current_type else ()
+        records.append(StatementPage(page, role, current_type, current_title, confidence, (evidence,), kinds))
+        if page_data.begins_disclosure:
+            in_disclosure = True
+            current_type = current_title = ""
     suggested = tuple(item.page for item in records if item.role != "blank")
     warnings = []
     if any(item.role == "unknown" for item in records):

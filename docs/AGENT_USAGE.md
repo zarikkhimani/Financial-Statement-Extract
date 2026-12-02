@@ -129,6 +129,9 @@ For example, after reviewing a large selection:
   --pages "12-70" --page-policy exact
 ```
 
+PDF and HTML detection can recognize statements from their labeled rows and
+column headings even when the title or reporting date is unfamiliar. In a PDF
+with unresolved columns, a partial export can preserve source grids or lines.
 Automatic detection can omit or misclassify sections. Review the selected pages
 against the filing even when no page-review stop occurs. HTML extraction does
 not use PDF page selection or table-strategy settings.
@@ -257,7 +260,7 @@ blank margins.
 | Missing file or unsupported input | Confirm the local path and supported extension. A web address is not a filing path. |
 | Auto detection finds no statements | Inspect the PDF and retry with the relevant explicit page numbers. |
 | `OCR_REQUIRED` | Identify the affected pages. OCR requires a separate workflow; this program does not perform it. |
-| No statements or unparseable PDF income-statement periods | Inspect source headings, text, and selected pages. Report the failure if a supported extraction cannot be obtained. |
+| Unresolved PDF statement columns | Inspect the affected pages and the saved source grid or lines. A partial result preserves the readable data and identifies columns or periods that need review. |
 | Incomplete or misaligned PDF tables | Read the Review sheet. With the optional PyMuPDF reader installed, ordinary extraction attempts verified trailing-row recovery on eligible incomplete balance sheets. The PyMuPDF recovery finding identifies the page and outcome. Review unresolved tables against the PDF. |
 | File cannot be written | Check the output directory, write access, and whether another application is holding the file open. Retry after resolving the cause. |
 | Interrupted or failed run | Treat any file left behind as unverified. Preserve the error and rerun only after checking the cause; do not report a partial workbook as completed. |

@@ -104,6 +104,169 @@ def test_rowspanned_year_and_unequal_interim_groups_own_their_columns(tmp_path):
     assert not alignment_warnings(result)
 
 
+@pytest.mark.parametrize("nine_months_first", [False, True], ids=["three-months-first", "nine-months-first"])
+def test_split_duration_headings_keep_both_years_and_all_amounts(tmp_path, nine_months_first):
+    groups = [("Three Months Ended", (25, 20), (5, 4)), ("Nine Months Ended", (75, 60), (15, 12))]
+    if nine_months_first:
+        groups.reverse()
+    dates = ("September 30, 2025", "September 30, 2024")
+    durations = "".join(f'<th colspan="2">{name}</th>' for name, _, _ in groups)
+    headings = "".join(f"<th>{date}</th>" for date in dates * 2)
+    revenues = [value for _, revenue, _ in groups for value in revenue]
+    earnings = [value for _, _, net_income in groups for value in net_income]
+    result, output = extract_income(tmp_path, f"""<table>
+<tr><th rowspan="2">Description</th>{durations}</tr><tr>{headings}</tr>
+<tr><td>Revenue</td>{''.join(f'<td>{v}</td>' for v in revenues)}</tr>
+<tr><td>Net income</td>{''.join(f'<td>{v}</td>' for v in earnings)}</tr></table>""")
+
+    periods = [f"{duration} {date}" for duration, _, _ in groups for date in dates]
+    frame = result.statements["IncomeStatement"].set_index("RawItem")
+    assert frame.attrs["period_labels"] == periods
+    for label, values in (("Revenue", revenues), ("Net income", earnings)):
+        assert amounts(result, label) == [(p, str(v), "NUMERIC", v) for p, v in zip(periods, values)]
+        assert frame.loc[label, periods].tolist() == values
+    assert not alignment_warnings(result)
+    with closing(load_workbook(output, read_only=True)) as book:
+        rows = [r[2:7] for r in book.worksheets[0].values]
+        assert ("Description", groups[0][0], None, groups[1][0], None) in rows
+        assert (None, *dates, *dates) in rows
+        assert ("Revenue", *revenues) in rows
+        assert ("Net income", *earnings) in rows
+
+
+def test_split_duration_month_day_and_year_follow_unequal_spans(tmp_path):
+    result, _ = extract_income(tmp_path, """<table>
+<tr><th rowspan="3">Description</th><th rowspan="3">Note</th><th>Three months ended</th>
+<th colspan="2">Nine months ended</th></tr>
+<tr><td>Mar. 31,</td><td colspan="2">September 30,</td></tr>
+<tr><th>2025</th><th>2025</th><th>2024</th></tr>
+<tr><td>Revenue</td><td>7</td><td>25</td><td>75</td><td>60</td></tr></table>""")
+    assert amounts(result, "Revenue") == [
+        ("Three months ended Mar. 31, 2025", "25", "NUMERIC", 25),
+        ("Nine months ended September 30, 2025", "75", "NUMERIC", 75),
+        ("Nine months ended September 30, 2024", "60", "NUMERIC", 60),
+    ]
+    assert result.statements["IncomeStatement"].set_index("RawItem").loc["Revenue", "Note"] == "7"
+    assert not alignment_warnings(result)
+
+
+def test_split_date_crossing_duration_groups_only_withholds_that_amount(tmp_path):
+    result, output = extract_income(tmp_path, """<table>
+<tr><th rowspan="2">Description</th><th>Three months ended</th><th colspan="2">Nine months ended</th></tr>
+<tr><th colspan="2">September 30, 2025</th><th>September 30, 2024</th></tr>
+<tr><td>Revenue</td><td colspan="2">90</td><td>60</td></tr></table>""")
+    assert amounts(result, "Revenue") == [("Nine months ended September 30, 2024", "60", "NUMERIC", 60)]
+    warning, = alignment_warnings(result)
+    assert warning["Scope"] == "HTML_0001 row 3"
+    assert "September 30, 2025" in warning["Detail"] and "columns 2-3" in warning["Detail"]
+    with closing(load_workbook(output, read_only=True)) as book:
+        assert any(row[2:6] == ("Revenue", 90, None, 60) for row in book.worksheets[0].values)
+        assert any(row[2:6] == ("WARN", warning["Check"], warning["Scope"], warning["Detail"])
+                   for row in book["Review"].values)
+
+
+@pytest.mark.parametrize("heading", ["Three months ended / Nine months ended", "Three and nine months ended"])
+def test_split_heading_naming_two_durations_only_withholds_its_own_amount(tmp_path, heading):
+    result, _ = extract_income(tmp_path, f"""<table>
+<tr><th rowspan="2">Description</th><th>{heading}</th><th>Year ended</th></tr>
+<tr><th>September 30, 2025</th><th>September 30, 2025</th></tr>
+<tr><td>Revenue</td><td>25</td><td>100</td></tr></table>""")
+    assert amounts(result, "Revenue") == [("Year ended September 30, 2025", "100", "NUMERIC", 100)]
+    warning, = alignment_warnings(result)
+    assert "column 2" in warning["Detail"] and "duration" in warning["Detail"]
+
+
+def test_split_headings_with_duplicate_periods_identify_each_conflicting_column(tmp_path):
+    result, output = extract_income(tmp_path, """<table>
+<tr><th rowspan="2">Description</th><th colspan="2">Three months ended</th><th>Nine months ended</th></tr>
+<tr><th>September 30, 2025</th><th>September 30, 2025</th><th>September 30, 2025</th></tr>
+<tr><td>Revenue</td><td>25</td><td>24</td><td>75</td></tr></table>""")
+    assert amounts(result, "Revenue") == [("Nine months ended September 30, 2025", "75", "NUMERIC", 75)]
+    warning, = alignment_warnings(result)
+    assert warning["Scope"] == "HTML_0001 row 3" and "multiple columns (2, 3)" in warning["Detail"]
+    with closing(load_workbook(output, read_only=True)) as book:
+        assert any(r[2:6] == ("Revenue", 25, 24, 75) for r in book.worksheets[0].values)
+        assert any(r[2:6] == ("WARN", warning["Check"], warning["Scope"], warning["Detail"])
+                   for r in book["Review"].values)
+
+
+@pytest.mark.parametrize("unresolved", ["2024", ""], ids=["missing-month-and-day", "missing-date"])
+def test_split_duration_never_borrows_a_date_from_the_next_column(tmp_path, unresolved):
+    result, output = extract_income(tmp_path, f"""<table>
+<tr><th rowspan="2">Description</th><th colspan="2">Three months ended</th><th>Nine months ended</th></tr>
+<tr><th>{unresolved}</th><th>September 30, 2025</th><th>September 30, 2025</th></tr>
+<tr><td>Revenue</td><td>20</td><td>25</td><td>75</td></tr></table>""")
+    assert amounts(result, "Revenue") == [
+        ("Three months ended September 30, 2025", "25", "NUMERIC", 25),
+        ("Nine months ended September 30, 2025", "75", "NUMERIC", 75),
+    ]
+    warning, = alignment_warnings(result)
+    assert warning["Scope"] == "HTML_0001 row 3" and "column 2" in warning["Detail"]
+    with closing(load_workbook(output, read_only=True)) as book:
+        assert any(r[2:6] == ("Revenue", 20, 25, 75) for r in book.worksheets[0].values)
+
+
+@pytest.mark.parametrize("quarter_end", ["March 31, 2025", "December 31, 2024"],
+                         ids=["different-end-dates", "same-end-date"])
+@pytest.mark.parametrize("annual_first", [False, True], ids=["quarter-first", "year-first"])
+def test_quarter_and_year_keep_their_own_periods(tmp_path, quarter_end, annual_first):
+    columns = [(f"Three months ended {quarter_end}", 25, 5), ("Year ended December 31, 2024", 100, 20)]
+    if annual_first:
+        columns.reverse()
+    periods, revenue, net_income = zip(*columns)
+    result, output = extract_income(tmp_path, f"""<table>
+<tr><th>Description</th><th>{periods[0]}</th><th>{periods[1]}</th></tr>
+<tr><td>Revenue</td><td>{revenue[0]}</td><td>{revenue[1]}</td></tr>
+<tr><td>Net income</td><td>{net_income[0]}</td><td>{net_income[1]}</td></tr></table>""")
+
+    frame = result.statements["IncomeStatement"].set_index("RawItem")
+    assert frame.attrs["period_labels"] == list(periods)
+    for label, values in (("Revenue", revenue), ("Net income", net_income)):
+        assert amounts(result, label) == [(p, str(v), "NUMERIC", v) for p, v in zip(periods, values)]
+        assert frame.loc[label, list(periods)].tolist() == list(values)
+    assert not alignment_warnings(result)
+    with closing(load_workbook(output, read_only=True)) as book:
+        rows = [row[2:5] for row in book.worksheets[0].values]
+        assert ("Description", *periods) in rows
+        assert ("Revenue", *revenue) in rows
+        assert ("Net income", *net_income) in rows
+
+
+def test_an_explicit_date_does_not_inherit_the_adjacent_quarter(tmp_path):
+    result, _ = extract_income(tmp_path, """<table>
+<tr><th>Description</th><th>Three months ended March 31, 2025</th><th>March 31, 2025</th></tr>
+<tr><td>Revenue</td><td>25</td><td>40</td></tr></table>""")
+    assert amounts(result, "Revenue") == [
+        ("Three months ended March 31, 2025", "25", "NUMERIC", 25),
+        ("March 31, 2025", "40", "NUMERIC", 40),
+    ]
+    assert not alignment_warnings(result)
+
+
+def test_shared_quarter_caption_respects_printed_column_dates(tmp_path):
+    result, _ = extract_income(tmp_path, """<p>Quarter ended Mar. 31, 2025</p><table>
+<tr><th>Description</th><th>March 31, 2025</th><th>Fiscal year ended December 31, 2024</th>
+<th>June 30, 2025</th></tr><tr><td>Revenue</td><td>25</td><td>100</td><td>40</td></tr></table>""")
+    assert amounts(result, "Revenue") == [
+        ("Quarter ended Mar. 31, 2025", "25", "NUMERIC", 25),
+        ("Fiscal year ended December 31, 2024", "100", "NUMERIC", 100),
+        ("June 30, 2025", "40", "NUMERIC", 40),
+    ]
+    assert not alignment_warnings(result)
+
+
+def test_bare_year_with_competing_interim_durations_still_needs_review(tmp_path):
+    result, _ = extract_income(tmp_path, """<table>
+<tr><th>Description</th><th>Three months ended June 30, 2025</th><th>Six months ended June 30, 2025</th>
+<th>2025</th></tr><tr><td>Revenue</td><td>25</td><td>40</td><td>60</td></tr></table>""")
+    assert amounts(result, "Revenue") == [
+        ("Three months ended June 30, 2025", "25", "NUMERIC", 25),
+        ("Six months ended June 30, 2025", "40", "NUMERIC", 40),
+    ]
+    warning, = alignment_warnings(result)
+    assert "2025 has no unique reporting duration" in warning["Detail"]
+
+
 def test_unheaded_number_under_a_table_title_stays_on_the_statement(tmp_path):
     result, output = extract_income(tmp_path, """<table>
 <tr><th colspan="4">Statements of Income</th></tr>
@@ -169,6 +332,43 @@ def test_full_date_headings_distinguish_two_dates_in_one_year(tmp_path):
         ("June 30, 2025", 30), ("March 31, 2025", 12),
     ]
     assert not alignment_warnings(result)
+
+
+@pytest.mark.parametrize("second_period", ["June 30, 2025", "March 31, 2025", "2025"],
+                         ids=["distinct-dates", "same-date", "year-only"])
+@pytest.mark.parametrize("reverse_tables", [False, True], ids=["source-order", "reversed"])
+def test_separate_tables_preserve_each_printed_period_and_source_row(tmp_path, second_period, reverse_tables):
+    tables = [("March 31, 2025", 25, 5), (second_period, 40, 9)]
+    if reverse_tables:
+        tables.reverse()
+    result, output = extract_income(tmp_path, "".join(f"""<table>
+<tr><th>Description</th><th>{period}</th></tr>
+<tr><td>Revenue</td><td>{revenue}</td></tr>
+<tr><td>Net income</td><td>{net_income}</td></tr></table>""" for period, revenue, net_income in tables))
+
+    frame = result.statements["IncomeStatement"]
+    periods = list(dict.fromkeys(period for period, _, _ in tables))
+    assert frame.attrs["period_labels"] == periods
+    table_by_line = {r["line_no"]: r["source_table_id"] for r in result.raw_text_rows if "source_table_id" in r}
+    expected_cells = []
+    expected_sheet = []
+    for index, (period, revenue, net_income) in enumerate(tables, 1):
+        expected_sheet.append(("Description", period))
+        for label, value in (("Revenue", revenue), ("Net income", net_income)):
+            expected_cells.append((f"HTML_{index:04d}", label, period, value))
+            expected_sheet.append((label, value))
+
+    assert [(table_by_line[c["source_line"]], c["raw_item"], c["period"], c["parsed_value"])
+            for c in result.parsed_cells] == expected_cells
+    data = frame[frame["RawItem"].isin(["Revenue", "Net income"])]
+    assert [(row["RawItem"], row[periods].dropna().to_dict()) for _, row in data.iterrows()] == [
+        (label, {period: value}) for _, label, period, value in expected_cells
+    ]
+    assert not alignment_warnings(result)
+    with closing(load_workbook(output, read_only=True)) as book:
+        rows = [(r[2], str(r[3]) if r[2] == "Description" else r[3]) for r in book.worksheets[0].values
+                if r[2] in {"Description", "Revenue", "Net income"}]
+        assert rows == expected_sheet
 
 
 def test_note_before_years_and_description_is_a_statement_header(tmp_path):

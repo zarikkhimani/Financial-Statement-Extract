@@ -124,6 +124,18 @@ def _table_rows(table: Tag) -> tuple[list[str], list[list[str]]]:
     return lines, rows
 
 
+def _source_heading(element: Tag, spaced_text: str) -> tuple[str, str]:
+    from financial_statement_extract.detection import is_section_boundary
+    # An inline filing anchor can split one printed word across two spans.
+    for text in dict.fromkeys((spaced_text, normalize_financial_text(element.get_text()))):
+        if is_section_boundary(text):
+            return "__supporting__", text
+        kind = detect_statement_heading_type(text)
+        if kind:
+            return kind, text
+    return "", ""
+
+
 def _table_context(table: Tag) -> list[str]:
     """Preserve period/unit captions outside the grid, up to its source heading."""
     context = []
@@ -133,10 +145,10 @@ def _table_context(table: Tag) -> list[str]:
         if element.find("table") is not None:
             continue
         text = normalize_financial_text(element.get_text(" ", strip=True))
-        if detect_statement_heading_type(text):
-            break
         if not text or len(text) > 220:
             continue
+        if _source_heading(element, text)[0]:
+            break
         if re.search(r"unaudited|in (?:thousands|millions|billions)|except.*share|(?:19|20)\d{2}", text, re.I):
             if text not in context:
                 context.append(text)
@@ -152,7 +164,7 @@ def _financial_line_count(lines: list[str]) -> int:
 
 
 def _is_schedule_statement_grid(lines: list[str]) -> bool:
-    header = lines[0].lower() if lines else ""
+    header = next((line.lower() for line in lines if line), "")
     if "valuation techniques" in header or "unobservable inputs" in header:
         return False
     has_value_column = "fair value" in header or ("cost" in header and "value" in header)
@@ -167,30 +179,46 @@ def _is_schedule_statement_grid(lines: list[str]) -> bool:
     return has_value_column and has_investment_column and has_schedule_metric
 
 
+def _table_caption(table: Tag) -> str:
+    caption = table.find("caption", recursive=False)
+    previous = table.find_previous_sibling()
+    if caption or (previous and previous.name in {"h1", "h2", "h3", "h4", "h5", "h6"}):
+        return normalize_financial_text((caption or previous).get_text(" ", strip=True))
+    return ""
+
+
 def _nearby_statement_heading(table: Tag) -> tuple[str, str]:
-    from financial_statement_extract.detection import is_section_boundary
     for element in table.find_all_previous(["h1", "h2", "h3", "h4", "h5", "h6", "p", "div"], limit=30):
         if element.find("table") is not None:
             continue
         text = normalize_financial_text(element.get_text(" ", strip=True))
         if not text or len(text) > 220:
             continue
-        if is_section_boundary(text):
-            return "__supporting__", text
-        statement_type = detect_statement_heading_type(text)
+        statement_type, title = _source_heading(element, text)
         if statement_type:
-            return statement_type, text
+            return statement_type, title
     return "", ""
 
 
 def _detect_statement_table(table: Tag, lines: list[str], cell_rows: list[list[str]], spans: dict,
                             context: tuple[str, str] | None = None) -> tuple[str, str, int]:
-    from financial_statement_extract.detection import is_section_boundary
+    from financial_statement_extract.detection import infer_statement_type, is_section_boundary
     data_lines = _financial_line_count(lines)
     nearby_type, nearby_heading = context if context is not None else _nearby_statement_heading(table)
     if nearby_type == "__supporting__" or any(is_section_boundary(line, html_cells=row)
                                               for line, row in zip(lines[:3], cell_rows)):
         return "", "", data_lines
+    # Links in a filing index point to page numbers, which also look like single-period amounts.
+    if any(line.casefold() in {"page", "page number"} for line in lines[:4]) and table.find("a", href=True):
+        return "", "", data_lines
+    inferred = None
+    if data_lines < 2:
+        inferred = infer_statement_type(lines)
+    if inferred:
+        # A single-period table can have exactly one figure per row.
+        labeled_rows = sum(1 for row in cell_rows if row and re.search(r"[A-Za-z]", row[0])
+                           and any(parse_numeric_token(cell).is_numeric_candidate for cell in row[1:] if cell))
+        data_lines = max(data_lines, labeled_rows)
     if not data_lines and nearby_type in {"IncomeStatement", "BalanceSheet", "CashFlowStatement", "PartnersCapital"}:
         # A statement can have just one printed amount across several reporting years.
         source_rows = physical_rows(cell_rows, spans)
@@ -234,6 +262,14 @@ def _detect_statement_table(table: Tag, lines: list[str], cell_rows: list[list[s
         return "PartnersCapital", STATEMENT_TITLES["PartnersCapital"][0], data_lines
     if _is_schedule_statement_grid(lines):
         return "ScheduleOfInvestments", "Schedule of Investments", data_lines
+    if inferred is None:
+        inferred = infer_statement_type(lines)
+    if inferred == "FinancialStatement" and nearby_type:
+        caption = _table_caption(table)
+        if not caption or detect_statement_heading_type(caption):
+            return nearby_type, nearby_heading, data_lines
+    if inferred:
+        return inferred, "", data_lines
     if nearby_type:
         return nearby_type, nearby_heading, data_lines
     return "", "", data_lines
@@ -247,6 +283,10 @@ def _select_statement_candidates(candidates: list[dict]) -> list[dict]:
             (candidate for candidate in candidates if candidate["statement_type"] == statement_type),
             key=lambda item: item["table_index"],
         )
+        if statement_type == "FinancialStatement":
+            # These tables may describe different statements. Keep each evidenced source grid.
+            selected.extend(matching)
+            continue
         groups: list[list[dict]] = []
         for candidate in matching:
             if not groups or candidate["table_index"] != groups[-1][-1]["table_index"] + 1:
@@ -361,6 +401,8 @@ def extract_html_filing(path: str | Path) -> tuple[list[dict], list[dict], list[
             if detect_statement_heading_type(line) == candidate["statement_type"]
         ), "")
         table = leaf_tables[candidate["table_index"] - 1]
+        if not source_title:
+            source_title = _table_caption(table)
         if not source_title:
             nearby_type, nearby_title = _nearby_statement_heading(table)
             if nearby_type == candidate["statement_type"]:

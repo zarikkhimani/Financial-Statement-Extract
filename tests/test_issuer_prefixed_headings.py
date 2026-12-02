@@ -5,6 +5,25 @@ from financial_statement_extract.pdf_detection import statement_rows_from_plan
 from structure import detect_statement_heading_type, infer_company_name
 
 
+@pytest.mark.parametrize(("part", "item"), [
+    ("PART I\u2014FINANCIAL INFORMATION", "Item 1. Financial Statements (Unaudited)"),
+    ("Part I. Financial Information", "Item I Financial Statements (Unaudited)"),
+    ("PART I", "Item 1. Financial Statements."),
+    ("Part IV", "Item 1. Condensed Consolidated Financial Statements"),
+])
+def test_pdf_filing_divisions_do_not_supply_the_statement_issuer(part, item):
+    lines = [part, item,
+             "Example Credit, L.P.", "Statements of Assets and Liabilities"]
+    assert infer_company_name([{"raw_text": text} for text in lines]) == "Example Credit, L.P."
+
+
+def test_prefer_printed_issuer_after_filing_introduction():
+    lines = ["Part I - Financial Information", "In this Quarterly Report the Company refers to Example Credit, Inc.",
+             "and its affiliated subsidiaries.", "ITEM 1. CONSOLIDATED FINANCIAL STATEMENTS", "EXAMPLE CREDIT, INC.",
+             "Consolidated Statements of Assets and Liabilities"]
+    assert infer_company_name([{"raw_text": text} for text in lines]) == "EXAMPLE CREDIT, INC."
+
+
 @pytest.mark.parametrize(("title", "kind"), [
     ("consolidated balance sheets", "BalanceSheet"),
     ("consolidated statements\nof earnings", "IncomeStatement"),

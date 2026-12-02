@@ -296,17 +296,18 @@ def extract_pdf_to_workbook(
                    f"on {len(fallback_pages)} fallback pages. Includes each baseline extractor's file-open costs."))
 
     report(progress, Stage.PARSING, "Preserving statement labels and source-table layouts")
-    if auto_mode:
-        from financial_statement_extract.pdf_detection import statement_rows_from_plan
-        parser_rows = statement_rows_from_plan(raw_text_rows, page_plan)
-    else:
-        parser_rows = raw_text_rows
+    from financial_statement_extract.pdf_detection import statement_rows_from_plan
+    parser_rows = statement_rows_from_plan(raw_text_rows, page_plan)
     from financial_statement_extract.income_periods import prepare_income_parser_rows
     parser_rows = prepare_income_parser_rows(path, parser_rows)
+    from financial_statement_extract.schedule_geometry import prepare_banded_schedule
+    parser_rows, schedule_grids, schedule_issues = prepare_banded_schedule(path, parser_rows, page_plan)
     statements, parsed_cells, parser_issues, unmapped = parse_financial_statements(parser_rows)
     partial_issues = []
     statement_tables, layout_issues = organize_source_tables(
-        raw_table_cells, parser_rows, statements, page_plan, partial_issues=partial_issues)
+        raw_table_cells, parser_rows, statements, page_plan, partial_issues=partial_issues,
+        verified_schedule_grids=schedule_grids)
+    layout_issues.extend(schedule_issues)
     if partial_issues:
         # The schedule is represented only by retained source grids after a
         # conflict. Keep all raw text/cells, but withhold its text-derived values.
@@ -352,6 +353,12 @@ def extract_pdf_to_workbook(
         statement_tables = [table for table in statement_tables if table["statement_type"] in statements]
         layout_issues.extend(spacing_audit)
         partial_issues.extend(spacing_partial)
+    if spacing_recovery is None:
+        from financial_statement_extract.table_layout import retain_unresolved_pdf_tables
+        retain_unresolved_pdf_tables(statements, statement_tables, page_plan, parser_rows, partial_issues)
+        from financial_statement_extract.schedule_source_rows import retain_missing_schedule_rows
+        layout_issues.extend(retain_missing_schedule_rows(statement_tables, statements, page_plan, raw_text_rows,
+                                                         raw_table_cells, partial_issues))
     # More tokens alone can still produce a less usable grid (for example a
     # lattice cell containing an entire period). Change raw candidate preference
     # only after the complete statement display has passed source recovery.

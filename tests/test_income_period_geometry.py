@@ -151,20 +151,30 @@ def test_mixed_wrapped_month_days_require_review():
     assert resolve_income_periods(rows).warning
 
 
-@pytest.mark.parametrize("heading, body", [
-    ("CONSOLIDATED STATEMENTS OF CHANGES IN NET ASSETS AND TEMPORARY EQUITY",
-     "Balance as of December 31, 2025 500 600\nNet realized losses (83,042) (83,042)"),
-    # TSLX June 2026 PDF pages 7-8, SHA256 908833123331ac6cfb93958f1ae6b16a559301fa807563c57a8209aea59853d7.
-    ("Consolidated Schedule of Investments as of June 30, 2026",
-     "BCTO Ignition Purchaser, Inc. 56,734 57,437 3.7%\nCrewline Buyer, Inc. 57,248 56,296 3.6%"),
-])
-def test_mixed_unclassified_statement_keeps_existing_numbers_with_warning(heading, body):
+def test_combined_equity_caption_preserves_interim_income_numbers():
+    heading = "CONSOLIDATED STATEMENTS OF CHANGES IN NET ASSETS AND TEMPORARY EQUITY"
+    body = "Balance as of December 31, 2025 500 600\nNet realized losses (83,042) (83,042)"
     text = ("Consolidated Statements of Operations\nThree Months Ended June 30, Six Months Ended June 30,\n"
             "2026 2025 2026 2025\nNet income 10 20 30 40\n" + heading +
             "\n" + body)
     frames, _, issues, _ = parse_financial_statements(text)
-    old = parse_financial_statements(text, recover_income_periods=False)[0]["IncomeStatement"]
-    assert frames["IncomeStatement"].equals(old)
-    assert frames["IncomeStatement"].attrs == old.attrs
-    assert any(i["Check"] == "Statement period detection" and "another financial statement title" in i["Detail"]
+    income = frames["IncomeStatement"]
+    assert list(income.RawItem) == ["Net income"]
+    assert list(income.loc[income.RawItem == "Net income", income.attrs["period_labels"]].iloc[0]) == [10, 20, 30, 40]
+    assert any(i["Check"] == "Equity column layout" and i["Scope"] == "StockholdersEquityStatement"
                for i in issues)
+    assert not any("another financial statement title" in i["Detail"] for i in issues)
+
+
+def test_dated_schedule_starts_a_new_section_after_interim_income():
+    # TSLX June 2026 PDF pages 7-8, SHA256 908833123331ac6cfb93958f1ae6b16a559301fa807563c57a8209aea59853d7.
+    text = ("Consolidated Statements of Operations\nThree Months Ended June 30, Six Months Ended June 30,\n"
+            "2026 2025 2026 2025\nNet income 10 20 30 40\n"
+            "Consolidated Schedule of Investments as of June 30, 2026\nCost Fair Value % of Net Assets\n"
+            "BCTO Ignition Purchaser, Inc. 56,734 57,437 3.7%\nCrewline Buyer, Inc. 57,248 56,296 3.6%")
+    frames, _, issues, _ = parse_financial_statements(text)
+    income = frames["IncomeStatement"]
+    assert list(income.loc[income.RawItem == "Net income", income.attrs["period_labels"]].iloc[0]) == [10, 20, 30, 40]
+    schedule = frames["ScheduleOfInvestments"]
+    assert list(schedule.loc[schedule.RawItem.str.startswith("BCTO"), ["Cost", "Fair Value"]].iloc[0]) == [56734, 57437]
+    assert not any("another financial statement title" in i["Detail"] for i in issues)

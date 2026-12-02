@@ -1,3 +1,7 @@
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from threading import Barrier
+
 from openpyxl import load_workbook
 import pandas as pd
 import pytest
@@ -84,6 +88,82 @@ def test_pdf_income_without_parsed_periods_fails_before_creating_workbook(tmp_pa
     with pytest.raises(ValueError, match="income statement periods could not be parsed"):
         write_extraction_workbook(result, output)
     assert not output.exists()
+
+
+def _export_income(output, revenue):
+    result = parse_text_to_result(
+        "Example Company\nIncome Statements\nYears Ended December 31, 2026 2025\n"
+        f"Revenue {revenue} 50\nNet income 10 5"
+    )
+    return write_extraction_workbook(result, output)
+
+
+def test_overlapping_exports_preserve_each_workbook_and_skip_occupied_names(tmp_path, monkeypatch):
+    requested = tmp_path / "result.xlsx"
+    _export_income(requested, 100)
+    original_bytes = requested.read_bytes()
+    occupied_directory = tmp_path / "result_1.xlsx"
+    occupied_directory.mkdir()
+
+    real_writer = pd.ExcelWriter
+    both_reserved = Barrier(2, timeout=15)
+    opened_files = []
+
+    def synchronized_writer(output_file, **options):
+        assert output_file.writable()
+        opened_files.append(output_file)
+        # Both exports hold their output files before either engine starts writing.
+        both_reserved.wait()
+        return real_writer(output_file, **options)
+
+    monkeypatch.setattr(pd, "ExcelWriter", synchronized_writer)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        jobs = {revenue: pool.submit(_export_income, requested, revenue) for revenue in (200, 300)}
+        outputs = {revenue: job.result() for revenue, job in jobs.items()}
+
+    assert set(outputs.values()) == {tmp_path / "result_2.xlsx", tmp_path / "result_3.xlsx"}
+    assert occupied_directory.is_dir()
+    assert requested.read_bytes() == original_bytes
+    assert len(opened_files) == 2 and all(output_file.closed for output_file in opened_files)
+    for revenue, output in outputs.items():
+        with closing(load_workbook(output, read_only=True)) as workbook:
+            sheet = workbook["Income Statements"]
+            assert sheet["C9"].value == "Revenue"
+            assert sheet["D9"].value == revenue
+
+
+@pytest.mark.parametrize("failure_stage", ["open", "save"])
+def test_failed_export_closes_its_file_and_preserves_existing_workbook(tmp_path, monkeypatch, failure_stage):
+    requested = tmp_path / "result.xlsx"
+    _export_income(requested, 100)
+    original_bytes = requested.read_bytes()
+
+    real_writer = pd.ExcelWriter
+    opened_files = []
+    failure = OSError(f"Workbook {failure_stage} failed")
+
+    def failing_writer(output_file, **options):
+        opened_files.append(output_file)
+        assert output_file.writable()
+        if failure_stage == "open":
+            raise failure
+
+        writer = real_writer(output_file, **options)
+
+        def fail_save():
+            assert output_file.writable()
+            raise failure
+
+        monkeypatch.setattr(writer.book, "close", fail_save)
+        return writer
+
+    monkeypatch.setattr(pd, "ExcelWriter", failing_writer)
+    with pytest.raises(OSError) as caught:
+        _export_income(requested, 200)
+
+    assert caught.value is failure
+    assert len(opened_files) == 1 and opened_files[0].closed
+    assert requested.read_bytes() == original_bytes
 
 
 def test_pasted_text_result_writes_workbook(tmp_path):

@@ -11,8 +11,15 @@ YEAR_RE = re.compile(r"\b(?:19|20)\d{2}\b")
 FUND_CLASS_RE = re.compile(r"\bClass\s+[A-Z0-9]+(?:-[A-Z0-9]+)*\b", re.IGNORECASE)
 MONTH_RE = r"(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan\.?|Feb\.?|Mar\.?|Apr\.?|Jun\.?|Jul\.?|Aug\.?|Sep\.?|Sept\.?|Oct\.?|Nov\.?|Dec\.?)"
 DATE_RE = re.compile(rf"\b{MONTH_RE}\s+\d{{1,2}},?\s+(?:19|20)\d{{2}}\b", re.IGNORECASE)
+_TITLE_DATE = rf"(?:{DATE_RE.pattern}|\d{{4}}-\d{{2}}-\d{{2}}|\d{{1,2}}/\d{{1,2}}/\d{{2,4}})"
+_REPORTING_DATE_SUFFIX = re.compile(
+    rf"\s+(?:as (?:of|at)|(?:for (?:the )?)?(?:(?:three|six|nine|twelve|\d+) )?"
+    rf"(?:years?|quarters?|months?|periods?) ended)\s+{_TITLE_DATE}"
+    rf"(?:\s+(?:and|to)\s+(?:{_TITLE_DATE}|\d{{4}}))?$", re.I,
+)
+MONTH_COUNT_RE = r"(?:three|six|nine|twelve|\d+)"
 INTERIM_PERIOD_RE = re.compile(
-    rf"\b(?:three|six|nine|twelve|\d+)\s+months?\s+ended\s+{MONTH_RE}\s+\d{{1,2}}\b",
+    rf"\b{MONTH_COUNT_RE}\s+months?\s+ended\s+{MONTH_RE}\s+\d{{1,2}}\b",
     re.IGNORECASE,
 )
 ISSUER_WORD = r"[A-Z0-9][\w&.,'’()-]*"
@@ -31,22 +38,21 @@ def normalize_title(text: str) -> str:
     return re.sub(r"\s+", " ", t).strip()
 
 
+_KIND_BY_TITLE = {normalize_title(title): kind for kind, titles in STATEMENT_TITLES.items() for title in titles}
+
+
 def detect_statement_heading_type(line: str) -> str | None:
     """Match only a standalone statement heading, not a narrative reference."""
     heading = normalize_financial_text(line)
     heading = re.sub(r"^(?:unaudited|audited)\s+", "", heading, flags=re.IGNORECASE)
-    heading = re.sub(r"\s*\((?:unaudited|audited|continued)\)\s*\.?\s*$", "", heading, flags=re.IGNORECASE)
+    heading = re.sub(r"(?:\s*(?:[-\u2013\u2014]\s*)?\((?:unaudited|audited|continued)\)|\s+[-\u2013\u2014]\s*continued)+\s*\.?$",
+                     "", heading, flags=re.IGNORECASE)
+    heading = _REPORTING_DATE_SUFFIX.sub("", heading)
     # Some filings put the issuer and subsidiaries on the heading line.
     # Require a capitalized issuer name and an exact remaining statement title
     # so ordinary narrative references and TOC page numbers still do not match.
     heading = ISSUER_HEADING_PREFIX.sub("", heading)
-    norm = normalize_title(heading)
-    if not norm:
-        return None
-    for statement_type, titles in STATEMENT_TITLES.items():
-        if any(norm == normalize_title(title) for title in titles):
-            return statement_type
-    return None
+    return _KIND_BY_TITLE.get(normalize_title(heading))
 
 
 def detect_statement_type(line: str) -> str | None:
@@ -203,8 +209,23 @@ def detect_statement_unit_note(lines: list[dict]) -> dict:
     return {"unit_label": "reported units", "scale_factor": 1, "currency": "", "raw_unit_note": ""}
 
 
+_FILING_PART = re.compile(r"part\s+[ivx]+(?:[\s.:\-\u2010-\u2015]+financial information)?[.:]?", re.I)
+_FILING_ITEM = re.compile(r"item\s+(?:\d+[a-z]?|[ivx]+)[\s.:\-\u2010-\u2015]+(?:[a-z]+\s+){0,3}financial statements?\b", re.I)
+
+
 def infer_company_name(lines: list[dict]) -> str:
-    for row in lines[:12]:
+    opening = lines[:12]
+    # The filing may define the registrant in prose before Item 1. Prefer the
+    # separately printed issuer between that divider and the statement heading.
+    for i in range(len(opening) - 2):
+        if _FILING_ITEM.match(normalize_financial_text(opening[i].get("raw_text", ""))):
+            candidate = normalize_financial_text(opening[i+1].get("raw_text", ""))
+            following = normalize_financial_text(opening[i+2].get("raw_text", ""))
+            if (candidate and len(candidate) <= 100 and not detect_statement_type(candidate)
+                    and not is_period_header_line(candidate) and detect_statement_heading_type(following)
+                    and re.search(r"\b(?:inc|corporation|corp|limited|ltd|fund|trust|company|l\.?p|l\.?l\.?c)\b", candidate, re.I)):
+                return candidate
+    for row in opening:
         if row.get("source_table_id") and (
                 "source_amount_cells" in row or row.get("row_type_hint") == "unresolved_periods"):
             continue
@@ -221,9 +242,9 @@ def infer_company_name(lines: list[dict]) -> str:
         low = text.lower()
         if low == "table of contents":
             continue
-        if re.fullmatch(r"part\s+[ivx]+\.?\s+financial information", low):
+        if _FILING_PART.fullmatch(text):
             continue
-        if re.fullmatch(r"item\s+\d+[a-z]?\.?\s+financial statements", low):
+        if _FILING_ITEM.match(text):
             continue
         if "sec.gov/" in low or low.startswith(("http://", "https://")):
             continue

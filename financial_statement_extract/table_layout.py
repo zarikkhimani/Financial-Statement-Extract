@@ -117,6 +117,60 @@ def grid_has_data(block: dict) -> bool:
     )
 
 
+def retain_unresolved_pdf_tables(statements, tables, plan, text_rows, partial_issues):
+    """Export source evidence when a detected statement has no usable column mapping."""
+    from financial_statement_extract.detection import financial_rows, is_section_boundary
+    from models import PartialExtractionIssue
+
+    owners = {p.page: p for p in plan.pages if p.page in plan.selected_pages and p.role == "data"}
+    excluded = {page for issue in partial_issues for page in issue.pages}
+    lines_by_page = defaultdict(list)
+    for row in text_rows:
+        lines_by_page[row.get("source_page")].append(row.get("raw_text", ""))
+
+    for kind in dict.fromkeys(p.statement_type for p in owners.values() if p.statement_type):
+        frame = statements.get(kind)
+        if frame is None:
+            # The regular table readers can both miss an unruled, undated table.
+            # Keep its original lines together, without guessing period columns.
+            retained = []
+            for number, page in owners.items():
+                if (page.statement_type != kind or number in excluded
+                        or len(page.statement_types) > 1):
+                    continue
+                lines = []
+                for line in lines_by_page[number]:
+                    if is_section_boundary(line, previous_line=lines[-1] if lines else ""):
+                        break
+                    if line.strip():
+                        lines.append(line)
+                if len(financial_rows("\n".join(lines))) < 2:
+                    continue
+                retained.append(dict(table_id=f"P{number:04d}_SOURCE_LINES", source_page=number,
+                                     statement_type=kind, source_title=page.source_title, flavor="source_lines",
+                                     rows=[[line] for line in lines], spans=[], source_context=[]))
+            if not retained:
+                continue
+            frame = pd.DataFrame([{"RawItem": row[0], "RowType": "Source"}
+                                  for table in retained for row in table["rows"]])
+            frame.attrs.update(statement_type=kind, statement_title=retained[0]["source_title"],
+                               source_tables=retained, period_labels=[])
+            statements[kind] = frame
+            tables.extend(retained)
+            reason = "Source lines are preserved. The table columns could not be reliably separated."
+        elif kind == "IncomeStatement" and not frame.attrs.get("period_labels") and frame.attrs.get("source_tables"):
+            reason = "Source table cells are preserved. Their reporting periods could not be established."
+        else:
+            continue
+        if kind == "IncomeStatement":
+            frame.attrs["use_unresolved_source_grid"] = True
+        blocks = frame.attrs["source_tables"]
+        partial_issues.append(PartialExtractionIssue(
+            code="unresolved_statement_columns", section=kind, detail=reason,
+            pages=tuple(dict.fromkeys(t["source_page"] for t in blocks)),
+            table_ids=tuple(t["table_id"] for t in blocks)))
+
+
 def covered_pages(cells: list[dict], text_rows: list[dict]) -> set[int]:
     """Require source numeric-token coverage, not merely a nonempty table.
 
@@ -139,7 +193,7 @@ def covered_pages(cells: list[dict], text_rows: list[dict]) -> set[int]:
 
 
 def organize_source_tables(cells: list[dict], text_rows: list[dict], statements: dict,
-                          page_plan=None, *, partial_issues=None) -> tuple[list[dict], list[dict]]:
+                          page_plan=None, *, partial_issues=None, verified_schedule_grids=None) -> tuple[list[dict], list[dict]]:
     """Attach source grids to frames without replacing analytical IDs/RawItem."""
     blocks, issues = [], []
     by_page = {p.page: p for p in page_plan.pages} if page_plan else {}
@@ -168,6 +222,18 @@ def organize_source_tables(cells: list[dict], text_rows: list[dict], statements:
             unit_note = detect_statement_unit_note(source_page_rows).get("raw_unit_note")
             if unit_note:
                 block["source_context"] = [unit_note]
+            if kind == "BalanceSheet" and block["flavor"] != "html":
+                # A physical grid can break a single heading word at a cell edge.
+                # Restore only a standalone heading printed on this same source page.
+                printed = {r.get("raw_text", "").strip() for r in source_page_rows}
+                for row in block["rows"]:
+                    nonempty = [i for i, value in enumerate(row) if value.strip()]
+                    if len(nonempty) == 1:
+                        i = nonempty[0]
+                        joined = row[i].replace("\n", "")
+                        if (joined != row[i] and joined in printed
+                                and joined.casefold().rstrip(":") in {"assets", "liabilities", "equity", "net assets"}):
+                            row[i] = joined
             if kind == "ScheduleOfInvestments":
                 dates = list(dict.fromkeys(row["raw_text"].strip() for row in source_page_rows[:12]
                                           if DATE_RE.fullmatch(row.get("raw_text", "").strip())))
@@ -199,6 +265,19 @@ def organize_source_tables(cells: list[dict], text_rows: list[dict], statements:
             # retained source grids so an excluded page cannot reappear through
             # a parsed-text fallback, including when every schedule grid is gone.
             statements.pop("ScheduleOfInvestments", None)
+    if verified_schedule_grids:
+        quarantined = {p for issue in partial_issues or [] if issue.code == "schedule_overlap" for p in issue.pages}
+        verified = {grid["source_page"]: grid for grid in verified_schedule_grids
+                    if grid["source_page"] not in quarantined}
+        for page, grid in verified.items():
+            grid["source_table_ids"] = [t["table_id"] for t in blocks if t["source_page"] == page
+                                        and t["statement_type"] == "ScheduleOfInvestments"]
+        blocks = [b for b in blocks if b["source_page"] not in verified or b["statement_type"] != "ScheduleOfInvestments"]
+        blocks.extend(verified.values())
+        blocks.sort(key=lambda b: (b["source_page"], b["source_order"]))
+    from financial_statement_extract.affiliate_rollforward import restore_affiliate_grids
+    blocks, affiliate_issues = restore_affiliate_grids(blocks, cells, text_rows, page_plan, partial_issues)
+    issues.extend(affiliate_issues)
     issues.extend(overlap_issues)
     blocks, cash_issues = recover_cash_flow_tables(blocks, text_rows, page_plan)
     issues.extend(cash_issues)
@@ -212,6 +291,10 @@ def organize_source_tables(cells: list[dict], text_rows: list[dict], statements:
             frame.attrs.update(company_name=company, statement_title=tables[0]["source_title"],
                                statement_type=kind, period_labels=[])
             statements[kind] = frame
+        if kind == "ScheduleOfInvestments" and all(t["flavor"] == "schedule_geometry" for t in tables):
+            issuers = {t["company_name"] for t in tables if t["company_name"]}
+            if len(issuers) == 1:
+                statements[kind].attrs["company_name"] = issuers.pop()
         statements[kind].attrs["source_tables"] = tables
         issues.append({"Check": "Source table organization", "Scope": kind, "Status": "INFO",
                        "Detail": f"{len(tables)} separate source grid(s); labels, columns and table order preserved. "

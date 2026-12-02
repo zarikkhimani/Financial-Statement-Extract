@@ -4,6 +4,7 @@ Only external PDF readers are substituted. Candidate scoring, selection,
 statement recovery, auditing and workbook writing execute production code.
 """
 from copy import deepcopy
+from functools import partial
 import gzip
 import hashlib
 import json
@@ -29,6 +30,12 @@ CASES = [load(f"TC{i:02d}.json.gz") for i in range(1, 8)]
 CONTROLS = load("controls.json.gz")
 
 
+def _captured_cells(item, **kwargs):
+    # Both settings reproduced the saved grids cell-for-cell on all seven sources.
+    assert kwargs in ({}, {"x_tolerance": 1, "y_tolerance": 2})
+    return deepcopy(item["extracted"])
+
+
 class SnapshotPage:
     def __init__(self, data):
         self.data = deepcopy(data)
@@ -48,7 +55,7 @@ class SnapshotPage:
         for item in self.data["tables"]:
             tables.append(SimpleNamespace(bbox=tuple(item["bbox"]), cells=deepcopy(item["cells"]),
                           rows=[SimpleNamespace(cells=deepcopy(row)) for row in item["rows"]],
-                          extract=lambda item=item: deepcopy(item["extracted"])))
+                          extract=partial(_captured_cells, item)))
         return tables
 
 

@@ -46,6 +46,11 @@ def _heading_kind(text):
         "CashFlowStatement" if normalize_title(text) in CASH_TITLES else None)
 
 
+def compact_heading_kinds(lines):
+    return {kind for line in lines[:30] if not detect_statement_heading_type(line)
+            if (kind := COMPACT_TITLES.get(_glyphs(line).casefold()))}
+
+
 def _page_table_ids(cells, page):
     return tuple(dict.fromkeys(cell["table_id"] for cell in cells if cell.get("source_page") == page))
 
@@ -68,10 +73,7 @@ def prepare_statement_spacing_recovery(pdf_path, rows, cells, plan):
                for page in plan.selected_pages}
     candidates = {}
     for page, page_rows in by_page.items():
-        kinds = {COMPACT_TITLES.get(_glyphs(row.get("raw_text", "")).casefold())
-                 for row in page_rows[:30]
-                 if not detect_statement_heading_type(row.get("raw_text", ""))}
-        kinds.discard(None)
+        kinds = compact_heading_kinds([row.get("raw_text", "") for row in page_rows[:30]])
         if len(kinds) == 1:
             candidates[page] = kinds.pop()
     if not candidates:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from dataclasses import dataclass, replace
 
@@ -9,7 +10,7 @@ from bs4 import Tag
 
 from normalization import CURRENCY_SYMBOLS, parse_numeric_token
 from structure import (
-    DATE_RE, FUND_CLASS_RE, INTERIM_PERIOD_RE, YEAR_RE,
+    DATE_RE, FUND_CLASS_RE, MONTH_COUNT_RE, MONTH_RE, YEAR_RE,
     detect_statement_heading_type, is_period_header_line,
 )
 
@@ -20,6 +21,16 @@ _CHANGE_HEADINGS = {"change", "net change", "$ change", "% change", "percent cha
 _PREFIXES = frozenset(CURRENCY_SYMBOLS)
 _SUFFIXES = {"%", "x", "X"}
 _MISSING = {"DASH", "NA", "NM"}
+_MONTH_DAY = rf"{MONTH_RE}\s+\d{{1,2}}\b"
+_MONTH_DAY_HEADER = re.compile(rf"(?P<day>{_MONTH_DAY}),?", re.IGNORECASE)
+# A heading such as "three and nine months ended" has no single duration.
+_OTHER_MONTH_COUNT = rf"(?P<other_count>(?!\d{{4}}\b){MONTH_COUNT_RE}(?:\s+months?)?\s*(?:and|or|[&/])\s*)?"
+_DURATION_RE = re.compile(
+    rf"\b(?P<duration>(?:{_OTHER_MONTH_COUNT}{MONTH_COUNT_RE}\s+months?|quarters?|(?P<annual>(?:fiscal\s+)?years?))"
+    rf"\s+ended)\b"
+    rf"(?:\s+(?P<day>{_MONTH_DAY}))?",
+    re.IGNORECASE,
+)
 
 
 def _fund_heading(text: str) -> bool:
@@ -35,6 +46,14 @@ class _Cell:
 
     def overlaps(self, other: _Cell) -> bool:
         return self.columns.start < other.columns.stop and other.columns.start < self.columns.stop
+
+    def covers(self, other: _Cell) -> bool:
+        return self.columns.start <= other.columns.start and other.columns.stop <= self.columns.stop
+
+    @property
+    def column_location(self) -> str:
+        first = self.columns.start + 1
+        return f"column {first}" if len(self.columns) == 1 else f"columns {first}-{self.columns.stop}"
 
 
 def _fund_header_row(cells: list[_Cell], index: int) -> bool:
@@ -88,10 +107,12 @@ class PeriodColumns:
     problems: list[str]
     compact_class_width: int = 0
     share_classes: bool = False
+    undated_columns: frozenset[int] = frozenset()
 
     def continuation(self, width: int) -> bool:
         # A new fund table must identify its own classes.
-        return (not self.problems and self.label == 0 and not self.note_columns and width == len(self.periods) + 1
+        return (not self.problems and not self.undated_columns and self.label == 0 and not self.note_columns
+                and width == len(self.periods) + 1
                 and not self.share_classes
                 and list(self.periods.values()) == [range(i, i + 1) for i in range(1, width)])
 
@@ -117,10 +138,13 @@ class PeriodColumns:
         uncertain_sign = set()
         if stray:
             places = ", ".join(str(cell.columns.start + 1) for cell in stray)
-            if not self.share_classes:
-                return {}, [*problems, f"amount outside the headed columns (column {places})"]
             noun = "column" if len(stray) == 1 else "columns"
-            problems.append(f"no unique share-class heading identifies {noun} {places}")
+            if self.share_classes:
+                problems.append(f"no unique share-class heading identifies {noun} {places}")
+            elif all(self.undated_columns.issuperset(cell.columns) for cell in stray):
+                problems.append(f"no reporting date identifies {noun} {places}")
+            else:
+                return {}, [*problems, f"amount outside the headed columns (column {places})"]
             # A detached parenthesis can change the sign of the amount on its open side.
             for mark in stray:
                 if mark.text not in {"(", ")"}:
@@ -180,7 +204,8 @@ def _is_header(tr: Tag, printed: list[_Cell], fund_header: bool) -> bool:
     names = {c.text.casefold().rstrip(".") for c in printed}
     tags = tr.find_all(["td", "th"], recursive=False)
     return (fund_header or bool(names & (_NOTES | _DESCRIPTIONS))
-            or all(_dated(c.text) or is_period_header_line(c.text) for c in printed)
+            or all(_dated(c.text) or is_period_header_line(c.text) or _MONTH_DAY_HEADER.fullmatch(c.text)
+                   for c in printed)
             or all(t.name == "th" and t.get("scope") != "row" for t in tags))
 
 
@@ -225,6 +250,59 @@ def period_layouts(table: Tag, rows: list[list[_Cell]], context: list[str], kind
     return layouts
 
 
+def _duration_headings(headers: list[_Cell], context: list[str],
+                       label: int) -> tuple[list[tuple[_Cell, re.Match[str]]], list[re.Match[str]]]:
+    local = [(cell, m) for cell in headers for m in _DURATION_RE.finditer(cell.text)]
+    captions = [m for text in context for m in _DURATION_RE.finditer(text) if m["day"]]
+    # Annual-only tables already identify their columns by date or year.
+    if all(m["annual"] for _, m in local) and all(m["annual"] for m in captions):
+        return [], []
+    # Only a caption with a printed end day can supply a table-wide duration.
+    shared = [m for cell, m in local if m["day"] and cell.columns == range(label, label + 1)]
+    return local, shared or captions
+
+
+def _end_day_key(text: str) -> tuple[str, int]:
+    month, day = text.split()
+    return month[:3].casefold(), int(day)
+
+
+def _reporting_period(leaf: _Cell, year: str, local: list[tuple[_Cell, re.Match[str]]],
+                      shared: list[re.Match[str]], day_headers: list[tuple[_Cell, str]],
+                      multiple_durations: bool) -> tuple[str, str]:
+    date = DATE_RE.search(leaf.text)
+    leaf_day = date.group().rsplit(maxsplit=1)[0].rstrip(",") if date else ""
+    scope = f"{leaf.text} in {leaf.column_location}"
+    parents = [(cell, m) for cell, m in local if cell.row <= leaf.row and cell.overlaps(leaf)]
+    if any(not cell.covers(leaf) for cell, _ in parents):
+        return "", f"{scope} crosses reporting duration headings"
+    groups = [m for _, m in parents] or [
+        m for m in shared if not leaf_day or _end_day_key(m["day"]) == _end_day_key(leaf_day)
+    ]
+    if not groups:
+        if not date and multiple_durations:
+            return "", f"{year} has no unique reporting duration in {leaf.column_location}"
+        return date.group() if date else year, ""
+    if any(m["other_count"] for m in groups) or len({m["duration"].casefold() for m in groups}) != 1:
+        return "", f"{scope} has no unique reporting duration"
+
+    days = [m["day"] for m in groups if m["day"]]
+    if leaf_day:
+        days.append(leaf_day)
+    if any(not m["day"] for m in groups):
+        # A month and day may also occupy their own row above the printed year.
+        for cell, day in day_headers:
+            if cell.row < leaf.row and cell.overlaps(leaf):
+                if not cell.covers(leaf):
+                    return "", f"{scope} crosses reporting date headings"
+                days.append(day)
+    if not days:
+        return "", f"{scope} has no printed month and day for {groups[0]['duration']}"
+    if len({_end_day_key(day) for day in days}) != 1:
+        return "", f"the reporting dates above {scope} disagree"
+    return f"{groups[0]['duration']} {days[0]}, {year}", ""
+
+
 def _period_columns(last: int, headers: list[_Cell], context: list[str],
                     fund_header_row: list[_Cell] | None) -> PeriodColumns:
     descriptions = {c.columns.start for c in headers if c.text.casefold().rstrip(".") in _DESCRIPTIONS}
@@ -258,9 +336,9 @@ def _period_columns(last: int, headers: list[_Cell], context: list[str],
         headings = "share-class or reporting-date headings" if fund_header_row is not None else "reporting dates"
         return PeriodColumns(last, {}, label, note_columns, set(), [f"no {headings} identify the amount columns"])
 
-    local_groups = [(c, m.group()) for c in headers for m in INTERIM_PERIOD_RE.finditer(c.text)]
-    groups = {g for _, g in local_groups} or {m.group() for text in context for m in INTERIM_PERIOD_RE.finditer(text)}
-    full_dates = {match.group().casefold() for c in leaves if (match := DATE_RE.search(c.text))}
+    local_groups, shared_groups = _duration_headings(headers, context, label)
+    multiple_durations = len({m.group().casefold() for _, m in local_groups}) > 1
+    day_headers = [(c, m["day"]) for c in headers if (m := _MONTH_DAY_HEADER.fullmatch(c.text))]
     candidates = []
     reserved = {label, *note_columns}
     for leaf in sorted(leaves, key=lambda cell: cell.columns.start):
@@ -270,24 +348,17 @@ def _period_columns(last: int, headers: list[_Cell], context: list[str],
             continue
         years = YEAR_RE.findall(leaf.text)
         if len(years) != 1:
-            issues.append(f"one header contains multiple reporting dates ({leaf.text})")
+            issues.append(f"the header in {leaf.column_location} contains multiple reporting dates ({leaf.text})")
             continue
         if any(other.row < leaf.row and other.columns == leaf.columns and len(YEAR_RE.findall(other.text)) == 1
                and YEAR_RE.findall(other.text) != years for other in dated):
-            issues.append(f"the reporting dates above {leaf.text} disagree")
+            issues.append(f"the reporting dates above {leaf.text} in {leaf.column_location} disagree")
             continue
-        covering = {group for c, group in local_groups if leaf.columns.start in c.columns}
-        if len(covering) == 1:
-            period = f"{next(iter(covering))}, {years[0]}"
-        elif len(groups) == 1:
-            period = f"{next(iter(groups))}, {years[0]}"
-        elif covering or groups:
-            issues.append(f"{years[0]} has no unique reporting duration")
-            continue
+        period, problem = _reporting_period(leaf, years[0], local_groups, shared_groups, day_headers, multiple_durations)
+        if problem:
+            issues.append(problem)
         else:
-            date = DATE_RE.search(leaf.text)
-            period = date.group() if len(full_dates) > 1 and date else years[0]
-        candidates.append((period, leaf))
+            candidates.append((period, leaf))
 
     positions = defaultdict(list)
     for period, leaf in candidates:
@@ -297,10 +368,8 @@ def _period_columns(last: int, headers: list[_Cell], context: list[str],
         named_columns = positions[period.casefold()]
         if len(named_columns) > 1:
             if leaf.columns.start + 1 == named_columns[0]:
-                detail = f"{period} labels multiple columns"
-                if classes:
-                    detail += " (" + ", ".join(map(str, named_columns)) + ")"
-                issues.append(detail)
+                places = ", ".join(map(str, named_columns))
+                issues.append(f"{period} labels multiple columns ({places})")
             continue
         conflicting = next((c for c in classes if c.row < leaf.row and c.overlaps(leaf)
                             and c.text.casefold() not in {"total", period.casefold()}), None)
@@ -318,5 +387,7 @@ def _period_columns(last: int, headers: list[_Cell], context: list[str],
                 and (not classes or cell.text.casefold() in _CHANGE_HEADINGS)
                 and not any(cell.overlaps(leaf) for leaf in leaves)):
             reserved.update(cell.columns)
+    undated_columns = frozenset(col for cell, m in local_groups if not m["day"]
+                                for col in cell.columns if col not in reserved)
     return PeriodColumns(last, periods, label, note_columns, reserved, list(dict.fromkeys(issues)),
-                         compact_class_width, share_classes=bool(classes))
+                         compact_class_width, share_classes=bool(classes), undated_columns=undated_columns)

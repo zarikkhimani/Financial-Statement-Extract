@@ -1,10 +1,13 @@
 from copy import deepcopy
+from dataclasses import replace
 
 from openpyxl import load_workbook
 import pandas as pd
 import pytest
 
 from excel_writer import _write_statement_sheet
+from extractors import extract_page_text_pdfplumber
+from tests.pdf_fixture import write_text_pdf
 from financial_statement_extract.cash_flow_layout import recover_cash_flow_tables
 from models import StatementPage, StatementPagePlan
 
@@ -188,3 +191,46 @@ def test_saved_workbook_has_local_dates_missing_amounts_and_emphasized_totals(tm
     assert heads[2][1:] == ('June 30, 2026', 'September 30, 2025')
     assert sheet.max_column == 5
     book.close()
+
+
+@pytest.mark.parametrize("period,layout", [(True, "one"), (False, "one"), (False, "misaligned"), (False, "two")])
+def test_single_column_cash_flow_requires_aligned_pdf_amounts(tmp_path, period, layout):
+    labels = ["Operating activities", "Net income", "Net cash from operating activities", "Financing activities",
+              "Shares redeemed", "Net cash from financing activities", "Cash at end of period",
+              "Supplemental cash flow information:", "Cash interest paid"]
+    amounts = ["", "120", "150", "", "(70)", "(70)", "180", "", "10"]
+    preamble = ["For the six months ended", "September 30,", "2025"] if period else []
+    commands = []
+
+    def place(text, x, y):
+        escaped = text.replace("(", r"\(").replace(")", r"\)")
+        commands.append(f"BT /F1 10 Tf {x} {y} Td ({escaped}) Tj ET")
+
+    for i, text in enumerate(preamble):
+        place(text, 450, 740 - 15 * i)
+    for i, (label, amount) in enumerate(zip(labels, amounts)):
+        y = 680 - 15 * i
+        place(label, 36, y)
+        if amount:
+            if layout == "two":
+                place("34", 380, y)
+            right = 470 if layout == "misaligned" and i == 4 else 520
+            # Helvetica tabular digits are 5.56 pt and parentheses 3.33 pt at 10 pt.
+            width = sum(5.56 if char.isdigit() else 3.33 for char in amount)
+            place(amount, right - width, y)
+    path = write_text_pdf(tmp_path / "cash.pdf", ["\n".join(commands).encode("ascii")])
+    source, _ = extract_page_text_pdfplumber(path, "1")
+    _, plan = source_and_plan(("",))
+    plan = replace(plan, source_path=str(path))
+    original = [candidate([["Net income", "120"]], page=1)]
+    tables, issues = recover_cash_flow_tables(original, source, plan)
+    if layout != "one":
+        assert tables == original and issues[0]["Status"] == "WARN"
+        return
+    table = tables[0]
+    assert table["period_labels"] == ["For the six months ended September 30, 2025" if period else "Period not stated"]
+    assert len(table["header_sources"]) == len(preamble)
+    assert [row for row, kind in zip(table["rows"], table["row_kinds"]) if kind == "data"] == [
+        [label, amount] for label, amount in zip(labels, amounts) if amount]
+    assert table["row_sources"][-1][0]["line_no"] == len(source)
+    assert issues[0]["Status"] == "INFO"

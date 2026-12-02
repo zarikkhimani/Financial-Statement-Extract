@@ -66,6 +66,10 @@ saved file. If a job fails, follow the recovery message before selecting **Retry
 Start with the statement title, dates and units. Depending on the filing, the
 workbook can include a balance sheet, income statement, cash flow statement,
 statements of partners' capital or stockholders' equity, and a schedule of investments.
+When a caption is unfamiliar or missing, FinExtract also looks at the table itself.
+For example, portfolio-company names alongside cost and fair value can identify
+an investment schedule. Reporting dates are needed to label period columns;
+they are optional for recognizing the statement.
 
 | Where to look | What to check |
 | --- | --- |
