@@ -1,9 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.2.0a1 (early-access candidate prepared December 3, 2026)
 
-These changes are under review. See [release readiness](docs/RELEASE_READINESS.md)
-for outstanding checks and the scope of completed validation.
+FinExtract can now save the usable statements from a partially recovered PDF
+and identify which pages still need review. The Windows setup uses a patched
+Python runtime. See [release readiness](docs/RELEASE_READINESS.md) for the
+tested filings and remaining checks.
 
 ### Added
 
@@ -47,6 +49,8 @@ for outstanding checks and the scope of completed validation.
 
 ### Fixed
 
+- Include the fixtures needed to run the table completeness tests from the
+  source archive, along with the documented exporter patch and requirements files.
 - Keep HTML footnotes out of reporting-period amounts and preserve fund
   balances with their originating share classes.
 - Distinguish basic and diluted EPS, fund balances and investment income in
@@ -83,7 +87,10 @@ for outstanding checks and the scope of completed validation.
   are recorded in [release readiness](docs/RELEASE_READINESS.md).
 - Unsupported layouts and coverage warnings remain. Successful comparisons
   for selected pages do not establish completeness for other filings.
-- Screen-reader, Windows contrast-theme, and full visual acceptance remain open.
+- Windows accessibility inspection found that the source and output fields and
+  the extraction button lack accessible names. Keyboard and text-size tests
+  passed. Narrator speech and rendering under an active contrast theme still
+  need verification.
 - Image-only PDFs require external OCR. Parser resource limits remain a known
   security limitation, as described in [SECURITY.md](SECURITY.md).
 

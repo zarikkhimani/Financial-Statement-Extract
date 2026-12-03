@@ -1,6 +1,9 @@
 include AGENTS.md CHANGELOG.md CONTRIBUTING.md SECURITY.md
+include requirements.txt requirements-dev.txt regression-reference.json .github/workflows/ci.yml
 include install_dependencies.bat run.bat run_ui_preview.bat run_ui_review.bat
 recursive-include docs *.md
 recursive-include scripts *.py
+include scripts/tape_exporter/README.md scripts/tape_exporter/eagle-point-q1-2026.patch
 recursive-include tests *.py
+recursive-include tests/fixtures/table_completeness *.json *.json.gz
 include examples/equinix-2023/filing.pdf examples/equinix-2023/expected.xlsx examples/equinix-2023/expected-mappings.csv examples/equinix-2023/README.md

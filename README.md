@@ -4,8 +4,8 @@ FinExtract turns a local PDF or HTML filing into an Excel workbook. Analysts can
 trace statement figures back to the filing, check the reported periods and units,
 and see which rows need review.
 
-> **Early alpha (0.1.0).** This guide covers the current source, including
-> unreleased changes. Reconcile each workbook with its filing before using the figures.
+> **Early access (0.2.0a1).** Reconcile each workbook with its source filing
+> before using the figures.
 
 ## Start here
 
@@ -207,7 +207,10 @@ release folder. Run `install_dependencies.bat` there, then `run.bat`.
 ## Limitations and privacy
 
 - Compare row coverage, dates and amounts with the filing. A passing balance-sheet equation can coexist with omitted or misaligned rows.
-- The desktop app and tests focus on Windows. Screen-reader and Windows contrast-theme acceptance checks are still open.
+- On Windows, keyboard navigation and text sizes up to 200% have been tested.
+  The source field, output field and extraction button lacked accessible names
+  during inspection. Screen-reader operation and rendering with a Windows
+  contrast theme still need verification.
 - Extraction runs locally. The app has no upload or telemetry integration. It writes filing text literally in Excel. If a workbook name is already in use, the new file gets a numeric suffix.
 - Large or adversarial inputs can consume substantial workstation resources. Default path checks reject network shares, file URL authorities, Windows device namespaces and reserved DOS device names. Keep client data outside Git and use public, synthetic or irreversibly anonymized examples in issues. [Security policy](SECURITY.md)
 

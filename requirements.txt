@@ -2,7 +2,7 @@ pandas>=2.1,<4
 pdfplumber>=0.11,<1
 camelot-py>=1.0,<3
 XlsxWriter>=3.1,<4
-tkinterdnd2>=0.4.2,<1
+tkinterdnd2>=0.7.0,<1
 beautifulsoup4>=4.12,<5
 lxml>=5.0,<7
 # Keep the security floors in pyproject.toml when using this install path.

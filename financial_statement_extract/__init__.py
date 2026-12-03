@@ -10,4 +10,4 @@ __all__ = [
     "extract_filing", "extract_to_excel",
     "ExtractionStage", "ProgressEvent",
 ]
-__version__ = "0.1.0"
+__version__ = "0.2.0a1"
