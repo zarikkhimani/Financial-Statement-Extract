@@ -16,8 +16,11 @@ import gzip
 import hashlib
 import json
 import math
-from pathlib import Path
+import ntpath
+import os
+from pathlib import Path, PureWindowsPath
 import re
+import stat
 import sys
 import traceback
 import unicodedata
@@ -50,6 +53,53 @@ def sha(path):
         return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
+def _local_source_pdf(value):
+    """Validate an operator- or baseline-selected PDF before opening it."""
+    path = Path(value)
+    windows = PureWindowsPath(value)
+    if (path.suffix.lower() != ".pdf" or windows.drive.startswith("\\")
+            or (os.name == "nt" and windows.anchor and not windows.is_absolute())):
+        raise EvidenceError("Comparison sources must be local PDF files")
+    path = Path(os.path.abspath(path))
+    if os.name == "nt":
+        from ctypes import windll
+
+        # Interrogate the drive root before walking a mapped drive's directories.
+        if windll.kernel32.GetDriveTypeW(path.anchor) not in {2, 3, 5, 6}:
+            raise EvidenceError("Comparison sources must be on a local drive")
+    return evidence_file(path.anchor, path.relative_to(path.anchor))
+
+
+def relocated_source_map(paths):
+    """Bind each explicitly selected local copy to its actual content digest."""
+    copies = {}
+    for value in paths:
+        path = _local_source_pdf(value)
+        digest = sha(path)
+        if digest in copies and copies[digest] != path:
+            raise EvidenceError("Multiple relocated PDFs supplied for the same source digest")
+        copies[digest] = path
+    return copies
+
+
+def verify_source_digest(path, expected_digest, source_hashes):
+    if path not in source_hashes:
+        source_hashes[path] = sha(_local_source_pdf(path))
+    if source_hashes[path] != expected_digest:
+        raise EvidenceError("Actual source PDF hash differs from the baseline")
+
+
+def verify_comparison_source(expected_job, candidate_job, source_hashes, relocated_sources=None):
+    """Check the recorded name lexically. Only the approved path can reach file I/O."""
+    original = Path(expected_job["source_path"])
+    expected_digest = expected_job["input_sha256"]
+    approved = (relocated_sources or {}).get(expected_digest, original)
+    if Path(candidate_job["source_path"]) not in (original, approved):
+        raise EvidenceError("Candidate source path differs from the approved PDF location")
+    verify_source_digest(approved, expected_digest, source_hashes)
+    return approved
+
+
 def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=True, allow_nan=False).encode()).hexdigest()
 
@@ -75,12 +125,38 @@ def label_key(value):
     return re.sub(r"[^\w]", "", normalized(value))
 
 
+def _invalid_artifact_part(part):
+    if part == ".." or part.partition(".")[0].rstrip(" ").casefold() == "clock$":
+        return True
+    if hasattr(ntpath, "isreserved"):  # Python 3.13 and newer
+        return ntpath.isreserved(part)
+    return (part.endswith((".", " ")) or PureWindowsPath(part).is_reserved()
+            or re.search(r'[<>:"|?*\x00-\x1f]', part) is not None)
+
+
 def contained(root, relative):
-    root = Path(root).resolve()
-    result = (root / relative).resolve()
-    if not result.is_relative_to(root) or result == root:
-        raise EvidenceError(f"Artifact escapes its directory: {relative}")
-    return result
+    """Interpret a portable artifact name under its trusted root without following redirections."""
+    name = PureWindowsPath(relative)
+    if name.anchor or not name.parts or any(_invalid_artifact_part(part) for part in name.parts):
+        raise EvidenceError(f"Invalid relative artifact path: {relative}")
+    path = Path(root).absolute()
+    for part in name.parts:
+        path /= part
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            continue  # Callers also use this helper to select new artifact paths.
+        # Name-surrogate reparse points include Windows junctions and directory mount points.
+        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_reparse_tag", 0) & 0x20000000:
+            raise EvidenceError(f"Redirected artifact path: {path}")
+    return path
+
+
+def evidence_file(root, relative):
+    path = contained(root, relative)
+    if not path.is_file():
+        raise EvidenceError(f"Expected an existing regular evidence file: {path}")
+    return path
 
 
 def verify_baseline(folder, expected_sha=PHASE3_SHA256):
@@ -305,19 +381,26 @@ def partial_issues(result, payload):
 
 def run_files(root, run_id, *, baseline=False):
     directory = contained(root, run_id)
-    result = read_json(directory / "result.json")
+    result = read_json(evidence_file(directory, "result.json"))
     payload, path = None, None
     if result["status"] in {"completed", "partial"}:
         recorded = Path(result["workbook"])
-        path = directory / recorded.name if baseline else recorded.resolve()
-        if not path.is_relative_to(directory.resolve()) or not path.is_file():
-            raise EvidenceError("Candidate workbook must exist inside its own run directory; stale external paths are rejected")
+        if baseline:
+            relative = PureWindowsPath(result["workbook"]).name
+        else:
+            # Historical relative workbook names are relative to the caller's working directory.
+            if not recorded.is_absolute() and not PureWindowsPath(recorded).anchor:
+                recorded = Path.cwd() / recorded
+            if not recorded.is_relative_to(directory):
+                raise EvidenceError("Candidate workbook must exist inside its own run directory")
+            relative = recorded.relative_to(directory)
+        path = evidence_file(directory, relative)
         if sha(path) != result["workbook_sha256"]:
             raise EvidenceError("Workbook hash does not match its result record")
         expected_code = 3 if result["status"] == "partial" else 0
         if result.get("process_exit_code", 0) != expected_code:
             raise EvidenceError("Workbook outcome disagrees with its process exit code")
-        payload = read_json(directory / "extraction.json.gz")
+        payload = read_json(evidence_file(directory, "extraction.json.gz"))
         partial_issues(result, payload)
         if not isinstance(payload.get("statements"), dict) or not payload["statements"]:
             raise EvidenceError("Completed run has no statement metadata")
@@ -329,7 +412,7 @@ def run_files(root, run_id, *, baseline=False):
     return result, payload, path
 
 
-def compare_run(baseline, candidate, run_id, entry, source_hashes):
+def compare_run(baseline, candidate, run_id, entry, source_hashes, relocated_sources=None):
     events = []
     before, old_payload, old_path = run_files(baseline, run_id, baseline=True)
     after, new_payload, new_path = run_files(candidate, run_id)
@@ -339,11 +422,7 @@ def compare_run(baseline, candidate, run_id, entry, source_hashes):
     fields = ("job_id", "filing_id", "input_sha256", "entity", "filing_type", "reporting_period")
     if any(after["job"].get(key) != expected.get(key) for key in fields) or after["scope"] != before["scope"]:
         raise EvidenceError("Candidate input identity, entity, period or scope differs from the baseline job")
-    source = Path(after["job"]["source_path"]).resolve()
-    if source not in source_hashes:
-        source_hashes[source] = sha(source)
-    if source_hashes[source] != expected["input_sha256"]:
-        raise EvidenceError("Actual source PDF hash differs from the baseline")
+    verify_comparison_source(expected, after["job"], source_hashes, relocated_sources)
     if after.get("pages") != before.get("pages"):
         events.append(event(run_id, "REQUESTED_PAGES_CHANGED", "request", before.get("pages"), after.get("pages")))
     workbook_states = {"completed", "partial"}
@@ -385,20 +464,30 @@ def compare_run(baseline, candidate, run_id, entry, source_hashes):
             "candidate_workbook_sha256": after.get("workbook_sha256")}
 
 
-def compare_collection(baseline, candidate, *, expected_sha=PHASE3_SHA256, selected=None, decisions=None, progress=None):
+def compare_collection(baseline, candidate, *, expected_sha=PHASE3_SHA256, selected=None, decisions=None,
+                       progress=None, relocated_sources=None):
     baseline, candidate = Path(baseline).resolve(), Path(candidate).resolve()
     index, entries = verify_baseline(baseline, expected_sha)
+    if relocated_sources and relocated_sources.keys() - {entry["job"]["input_sha256"] for entry in entries.values()}:
+        raise EvidenceError("Relocated PDF digest is absent from the selected baseline")
     selection = sorted(set(selected or entries))
     if selected and len(selected) != len(set(selected)):
         raise EvidenceError("Repeated run selection")
     if not selection or any(key not in entries for key in selection):
         raise EvidenceError("Unknown or empty run selection")
     expected_keys = set(selection)
-    candidate_keys = {f"{scope}/{p.parent.name}" for scope in ("core", "full") for p in (candidate / scope).glob("*/result.json")}
+    candidate_keys = set()
+    for scope in ("core", "full"):
+        folder = contained(candidate, scope)
+        if folder.is_dir():
+            for child in folder.iterdir():
+                job_dir = contained(folder, child.name)
+                if job_dir.is_dir() and contained(job_dir, "result.json").is_file():
+                    candidate_keys.add(f"{scope}/{child.name}")
     results, source_hashes = [], {}
     for run_id in selection:
         try:
-            result = compare_run(baseline, candidate, run_id, entries[run_id], source_hashes)
+            result = compare_run(baseline, candidate, run_id, entries[run_id], source_hashes, relocated_sources)
         except (OSError, ValueError, KeyError, TypeError, ET.ParseError, BadZipFile) as error:
             result = {"run_id": run_id, "status": "invalid_evidence", "statements_compared": 0,
                       "events": [event(run_id, "INVALID_OR_MISSING_EVIDENCE", "input", None, str(error), severity="error")]}
@@ -533,6 +622,8 @@ def main(argv=None):
         p.add_argument("--baseline-sha256", default=PHASE3_SHA256)
         p.add_argument("--candidate", type=Path, required=True)
         if name == "compare":
+            p.add_argument("--source-pdf", type=Path, action="append", default=[],
+                           help="Explicitly approved relocated PDF; repeat for multiple files")
             p.add_argument("--run", action="append", dest="selected", help="Explicit subset: core/JOB_ID or full/JOB_ID")
             p.add_argument("--decisions", type=Path)
             p.add_argument("--report-dir", type=Path, required=True)
@@ -547,6 +638,7 @@ def main(argv=None):
         if report_dir.exists() or any(report_dir.is_relative_to(p) or p.is_relative_to(report_dir) for p in roots):
             raise EvidenceError("Use a new report directory separate from baseline and candidate inputs")
         report = compare_collection(args.baseline, args.candidate, expected_sha=args.baseline_sha256,
+                                    relocated_sources=relocated_source_map(args.source_pdf),
                                     selected=args.selected, decisions=read_json(args.decisions) if args.decisions else None,
                                     progress=lambda n, total, key: print(f"Compared {n}/{total}: {key}", flush=True) if n % 20 == 0 or n == total else None)
         report_dir.mkdir(parents=True)

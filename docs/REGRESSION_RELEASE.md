@@ -30,6 +30,13 @@ pages. The report contains private filing data and belongs under `outputs/`.
   --session outputs/regression-my-change --output outputs/my-change-mappings.json
 ```
 
+The mapping command reads the sealed baseline, PDF inventory, and full run list
+from the project's active `regression-reference.json`. To inspect a historical
+session, supply its independently approved reference with `--reference PATH`.
+The session must match the selected baseline digest and cover its full run list.
+For a relocated input, pass `--source-pdf PATH` to approve a local copy of the
+PDF with the same recorded SHA-256. Repeat this option for additional inputs.
+
 The acceptance reference includes the earlier Phase 6 corrections. Returning a corrected
 negative number to the old split text is a regression without needing to carry
 the earlier review decisions into every run.

@@ -231,6 +231,69 @@ def test_changed_actual_source_is_invalid(corpus):
     assert compare(corpus)["exit_code"] == 2
 
 
+def test_candidate_source_path_is_rejected_before_filesystem_access(corpus, tmp_path, monkeypatch):
+    directory = corpus[1] / RUN
+    result = gate.read_json(directory / "result.json")
+    unrelated = tmp_path / "unapproved-copy.pdf"
+    shutil.copyfile(result["job"]["source_path"], unrelated)
+    result["job"]["source_path"] = str(unrelated)
+    record(directory, result)
+
+    def guard(method):
+        def checked(path, *args, **kwargs):
+            assert Path(path) != unrelated, f"Comparison touched an unapproved source with {method.__name__}"
+            return method(path, *args, **kwargs)
+        return checked
+
+    for name in ("resolve", "stat", "lstat", "open"):
+        monkeypatch.setattr(Path, name, guard(getattr(Path, name)))
+    monkeypatch.setattr(gate, "sha", guard(gate.sha))
+    report = compare(corpus)
+    assert report["exit_code"] == 2
+    assert [item["run_id"] for item in report["runs"] if item["status"] == "invalid_evidence"] == [RUN]
+
+
+@pytest.mark.parametrize("update_record", [False, True], ids=["original-record", "relocated-record"])
+def test_cli_compares_approved_relocated_source_after_original_moves(corpus, tmp_path, update_record, monkeypatch):
+    directory = corpus[1] / RUN
+    result = gate.read_json(directory / "result.json")
+    relocated = tmp_path / "relocated.pdf"
+    Path(result["job"]["source_path"]).rename(relocated)
+    if update_record:
+        result["job"]["source_path"] = str(relocated)
+        record(directory, result)
+
+    target = tmp_path / "report"
+    monkeypatch.chdir(corpus[1])
+    args = ["compare", "--baseline", str(corpus[0]), "--baseline-sha256", corpus[2],
+            "--candidate", str(corpus[1]), "--report-dir", str(target), "--source-pdf", str(Path("..") / relocated.name)]
+    assert gate.main(args) == 0
+    report = gate.read_json(target / "comparison.json")
+    assert report["expected_runs"] == 2
+    assert report["known_failures_unchanged"] == 1
+    assert sum(item["statements_compared"] for item in report["runs"]) == 1
+
+
+@pytest.mark.parametrize("update_record", [False, True], ids=["unused-copy", "recorded-copy"])
+def test_authorizing_a_different_pdf_cannot_change_expected_source_digest(corpus, tmp_path, capsys, update_record):
+    directory = corpus[1] / RUN
+    different = tmp_path / "different.pdf"
+    different.write_bytes(b"Another source")
+    if update_record:
+        result = gate.read_json(directory / "result.json")
+        result["job"]["source_path"] = str(different)
+        record(directory, result)
+    with pytest.raises(gate.EvidenceError, match="Relocated PDF digest"):
+        compare(corpus, relocated_sources=gate.relocated_source_map([different]))
+
+    target = tmp_path / "report"
+    args = ["compare", "--baseline", str(corpus[0]), "--baseline-sha256", corpus[2],
+            "--candidate", str(corpus[1]), "--report-dir", str(target), "--source-pdf", str(different)]
+    assert gate.main(args) == 2
+    assert "Relocated PDF digest" in capsys.readouterr().err
+    assert not target.exists()
+
+
 def test_new_failure_and_changed_known_failure_block(corpus):
     directory = corpus[1] / RUN
     result = gate.read_json(directory / "result.json")

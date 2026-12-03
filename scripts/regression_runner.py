@@ -193,17 +193,25 @@ def command_for(session, plan, run_id, attempt):
             "--candidate", str(attempt / "capture"), "--run", run_id]
 
 
+def attempt_directories(parent):
+    for child in parent.glob("*"):
+        if child.name.isdigit():
+            path = gate.contained(parent, child.name)
+            if path.is_dir():
+                yield path
+
+
 def new_attempt(session, run_id):
-    parent = gate.contained(session / "attempts", run_id)
+    parent = gate.contained(gate.contained(session, "attempts"), run_id)
     parent.mkdir(parents=True, exist_ok=True)
-    numbers = [int(p.name) for p in parent.iterdir() if p.is_dir() and p.name.isdigit()]
+    numbers = [int(p.name) for p in attempt_directories(parent)]
     directory = parent / f"{max(numbers, default=0) + 1:04d}"
     directory.mkdir()
     return directory
 
 
 def verify_receipt(attempt, plan, run_id):
-    receipt = gate.read_json(attempt / "receipt.json")
+    receipt = gate.read_json(gate.evidence_file(attempt, "receipt.json"))
     if receipt["run_id"] != run_id or receipt["program_sha256"] != plan["program_sha256"]:
         raise gate.EvidenceError("Attempt receipt belongs to another run or program")
     paths = {entry["path"] for entry in receipt["artifacts"]}
@@ -211,7 +219,7 @@ def verify_receipt(attempt, plan, run_id):
     if not required <= paths:
         raise gate.EvidenceError("Attempt receipt is missing required artifacts")
     for entry in receipt["artifacts"]:
-        if gate.sha(gate.contained(attempt, entry["path"])) != entry["sha256"]:
+        if gate.sha(gate.evidence_file(attempt, entry["path"])) != entry["sha256"]:
             raise gate.EvidenceError(f"Saved attempt changed: {attempt / entry['path']}")
     result, _, workbook = gate.run_files(attempt / "capture", run_id)
     if workbook and not {f"capture/{run_id}/extraction.json.gz", workbook.relative_to(attempt).as_posix()} <= paths:
@@ -222,13 +230,13 @@ def verify_receipt(attempt, plan, run_id):
 
 
 def latest_attempt(session, plan, run_id):
-    parent = gate.contained(session / "attempts", run_id)
-    attempts = sorted(p for p in parent.glob("*") if p.is_dir() and p.name.isdigit())
+    parent = gate.contained(gate.contained(session, "attempts"), run_id)
+    attempts = sorted(attempt_directories(parent))
     if not attempts:
         return None
     latest = attempts[-1]
     # An interrupted newer attempt must never fall back to an older successful one.
-    if not (latest / "receipt.json").is_file():
+    if not gate.contained(latest, "receipt.json").is_file():
         return None
     verify_receipt(latest, plan, run_id)
     return latest

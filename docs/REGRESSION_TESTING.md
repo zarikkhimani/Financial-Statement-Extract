@@ -94,9 +94,13 @@ The Phase 3 manifest SHA-256 is pinned in the tool. All 2,296 sealed artifacts
 are verified before comparison. `--baseline` supports a relocated copy.
 `--baseline-sha256` permits an explicitly selected, separately reviewed future
 baseline; it must never be changed merely to bypass a failed comparison.
-Source PDFs must remain readable and match their recorded hashes. A relocated
-candidate may update its `source_path` to the identical input file, and its
-`workbook` path must point inside its own run directory.
+The comparator reads each source PDF from its sealed job record and verifies
+the recorded SHA-256. If a PDF has moved, pass `--source-pdf PATH` to
+`regression_gate.py compare`. Repeat the option for additional PDFs. Each
+approved copy must be a local PDF with the same recorded SHA-256. Candidate
+records may identify the original path or the approved copy. Any other source
+path is rejected before filesystem access. A candidate workbook must be
+inside its own run directory.
 
 ## Review a deliberate correction
 

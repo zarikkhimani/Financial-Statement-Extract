@@ -47,7 +47,7 @@ def validation_inventory():
     return inventory(paths)
 
 
-def load_reference(path):
+def load_reference(path, *, relocated_sources=None):
     reference = gate.read_json(path)
     require(reference.get("schema_version") == 1, "Unsupported release reference schema")
     baseline = (ROOT / reference["baseline"]).resolve()
@@ -55,13 +55,14 @@ def load_reference(path):
     inputs_path = (ROOT / reference["input_inventory"]).resolve()
     require(gate.sha(inputs_path) == reference["input_inventory_sha256"], "Input inventory changed")
     inputs = [e for e in gate.read_json(inputs_path) if Path(e["original"]).suffix.lower() == ".pdf"]
-    paths = [str(Path(e["original"]).resolve()) for e in inputs]
-    require(len(paths) == len(set(paths)) and inputs, "Duplicate or empty PDF inventory")
-    declared = {str(Path(e["original"]).resolve()): e["sha256"] for e in inputs}
+    declared = {Path(e["original"]): e["sha256"] for e in inputs}
+    require(len(declared) == len(inputs) and inputs, "Duplicate or empty PDF inventory")
+    copies = relocated_sources or {}
+    require(not copies.keys() - set(declared.values()), "Relocated PDF digest is absent from the selected inventory")
     covered = set()
     for entry in entries.values():
         job = entry["job"]
-        source = str(Path(job["source_path"]).resolve())
+        source = Path(job["source_path"])
         require(declared.get(source) == job["input_sha256"], "Job PDF is absent from the input inventory")
         covered.add(source)
     for exception in index["summary"].get("input_exceptions", []):
@@ -69,8 +70,9 @@ def load_reference(path):
         require(len(matches) == 1 and matches[0] not in covered, "Input exception is ambiguous or already selected")
         covered.add(matches[0])
     require(covered == set(declared), "Some PDFs have neither prepared jobs nor a recorded exception")
-    for entry in inputs:
-        require(gate.sha(entry["original"]) == entry["sha256"], f"Source PDF changed: {entry['original']}")
+    source_hashes = {}
+    for original, expected_digest in declared.items():
+        gate.verify_source_digest(copies.get(expected_digest, original), expected_digest, source_hashes)
     return reference, baseline, index, entries, inputs
 
 
