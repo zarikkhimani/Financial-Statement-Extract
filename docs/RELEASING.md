@@ -46,14 +46,23 @@ scope and results; passing functional tests alone is not a security audit.
 
 ### Clean installation
 
-Use a new environment for each candidate, on each supported Python version.
+Use a new environment for each candidate on the Windows CI runtime, Python
+3.14.10 x64. Separately validate any other interpreter advertised for the release.
 Replace `<version>` and the environment suffix below with the chosen version.
-Install the exact built wheel **with dependencies**:
+Run from the candidate's source folder. Bootstrap the new environment before
+installing the exact built wheel **with dependencies**.
 
 ```powershell
-py -3.12 -m venv tmp\release-smoke-<version>-py312
-.\tmp\release-smoke-<version>-py312\Scripts\python.exe -m pip install .\dist\financial_statement_extract-<version>-py3-none-any.whl
-.\tmp\release-smoke-<version>-py312\Scripts\python.exe -m pip check
+py -3.14 -I scripts\bootstrap_pip.py --check-runtime
+if ($LASTEXITCODE -ne 0) { throw "Python runtime check failed." }
+py -3.14 -m venv tmp\release-smoke-<version>-py314
+if ($LASTEXITCODE -ne 0) { throw "Environment creation failed." }
+.\tmp\release-smoke-<version>-py314\Scripts\python.exe -I scripts\bootstrap_pip.py
+if ($LASTEXITCODE -ne 0) { throw "Pip or certificate setup failed." }
+.\tmp\release-smoke-<version>-py314\Scripts\python.exe -m pip install .\dist\financial_statement_extract-<version>-py3-none-any.whl
+if ($LASTEXITCODE -ne 0) { throw "Wheel installation failed." }
+.\tmp\release-smoke-<version>-py314\Scripts\python.exe -m pip check
+if ($LASTEXITCODE -ne 0) { throw "Dependency verification failed." }
 ```
 
 From a directory outside the source checkout, use the clean environment's

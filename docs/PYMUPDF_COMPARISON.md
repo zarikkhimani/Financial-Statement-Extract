@@ -1,9 +1,13 @@
 # Optional PyMuPDF reader
 
-Install inside the project's environment:
+Complete the [standard installation](../README.md#install-and-run), then run
+these commands from the project folder to prepare pip and install the optional reader.
 
 ```powershell
+.\.venv\Scripts\python.exe -I scripts\bootstrap_pip.py
+if ($LASTEXITCODE -ne 0) { throw "Pip or certificate setup failed." }
 .\.venv\Scripts\python.exe -m pip install --editable ".[pymupdf]"
+if ($LASTEXITCODE -ne 0) { throw "Optional dependency installation failed." }
 ```
 
 PyMuPDF uses AGPL or commercial licensing; it is an optional extra, not a

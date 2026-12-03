@@ -11,7 +11,7 @@ and see which rows need review.
 
 ### Install and run
 
-On Windows, install Python 3.11.5 or newer and download or clone this repository.
+On Windows, install 64-bit Python 3.14.10 and download or clone this repository.
 Open PowerShell in the project folder and run the two commands in order.
 
 ```powershell
@@ -21,6 +21,14 @@ Open PowerShell in the project folder and run the two commands in order.
 
 The installer downloads the dependencies into the project's `.venv`. On later
 visits, open **run.bat** from your unlocked Windows desktop.
+
+For unattended setup, run `.\install_dependencies.bat --no-pause` and check
+its exit code before continuing.
+
+The installer rejects Python versions missing the certificate security fix,
+including an outdated Python inside an existing `.venv`. See
+[runtime requirements and migration](docs/INSTALLATION.md) for other eligible
+versions, explicit interpreter selection and a safe upgrade procedure.
 
 ### Extract your first filing
 
@@ -122,11 +130,14 @@ digits and punctuation match the original lines. [Partial extraction outcomes](d
 ### Enable PDF balance-sheet recovery
 
 If a reader stops partway down a balance sheet, an optional second reader can
-check the rest of the page. To enable it, run this command from the project folder
-after the standard installation.
+check the rest of the page. To enable it, run these commands from the project
+folder after the standard installation.
 
 ```powershell
+.\.venv\Scripts\python.exe -I scripts\bootstrap_pip.py
+if ($LASTEXITCODE -ne 0) { throw "Pip or certificate setup failed." }
 .\.venv\Scripts\python.exe -m pip install --editable ".[pymupdf]"
+if ($LASTEXITCODE -ne 0) { throw "Optional dependency installation failed." }
 ```
 
 During a normal desktop, CLI or Python extraction, PyMuPDF can append missing
@@ -211,7 +222,8 @@ eight source rows across three years. [Example files and test details](examples/
 ```
 
 Before submitting a change, run the project checks. GitHub Actions runs them on
-Python 3.11 and 3.12.
+64-bit Python 3.14.10 on Windows. The setup log records the actual Python,
+OpenSSL, pip and certificate bundle versions.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip check

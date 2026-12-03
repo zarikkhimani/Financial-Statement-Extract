@@ -20,7 +20,8 @@ def require_pymupdf():
         if exc.name != "pymupdf":
             raise
         raise ValueError(
-            'PyMuPDF comparison is not installed. Run: python -m pip install --editable ".[pymupdf]"'
+            "PyMuPDF comparison is not installed. Follow the optional-reader setup at "
+            "https://github.com/zarikkhimani/Financial-Statement-Extract/blob/main/docs/PYMUPDF_COMPARISON.md"
         ) from exc
     return pymupdf
 

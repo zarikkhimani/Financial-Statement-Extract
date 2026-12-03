@@ -6,13 +6,21 @@ Before opening an issue or pull request, please remove all confidential or ident
 
 ## Development setup
 
-On Windows, run `install_dependencies.bat`. It creates `.venv` in the repository and installs the project with its development tools.
+On Windows, run `install_dependencies.bat` from the repository root. It creates or reuses `.venv`, verifies the pip bootstrap and installs the project with its development tools. Use `install_dependencies.bat --no-pause` for unattended setup.
 
-Manual equivalent:
+Use 64-bit Python 3.14.10 for Windows development. See
+[runtime requirements and migration](docs/INSTALLATION.md) for explicit
+interpreter selection and existing environments. Manual equivalent:
 
 ```powershell
-py -3.12 -m venv .venv
+py -3.14 -I scripts\bootstrap_pip.py --check-runtime
+if ($LASTEXITCODE -ne 0) { throw "Python runtime check failed." }
+py -3.14 -m venv .venv
+if ($LASTEXITCODE -ne 0) { throw "Environment creation failed." }
+.\.venv\Scripts\python.exe -I scripts\bootstrap_pip.py
+if ($LASTEXITCODE -ne 0) { throw "Pip or certificate setup failed." }
 .\.venv\Scripts\python.exe -m pip install --editable ".[dev]"
+if ($LASTEXITCODE -ne 0) { throw "Dependency installation failed." }
 ```
 
 ## Before submitting a change

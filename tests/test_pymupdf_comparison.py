@@ -21,7 +21,7 @@ def test_comparison_counts_repeated_amounts_without_combining_strategies():
 
 def test_missing_optional_dependency_fails_with_installation_guidance(monkeypatch):
     monkeypatch.setitem(sys.modules, "pymupdf", None)
-    with pytest.raises(ValueError, match=r"pip install.*pymupdf"):
+    with pytest.raises(ValueError, match=r"optional-reader setup.*docs/PYMUPDF_COMPARISON\.md"):
         require_pymupdf()
 
 

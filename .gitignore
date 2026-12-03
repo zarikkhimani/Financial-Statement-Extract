@@ -1,5 +1,6 @@
 # Local environments and Python caches
 .venv/
+.runtime/
 venv/
 env/
 __pycache__/

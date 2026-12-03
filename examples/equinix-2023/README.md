@@ -4,11 +4,12 @@ The example uses the Consolidated Statements of Operations on PDF page 93
 (printed F-5). The complete 208-page filing is included for context. Equinix
 filed it on February 16, 2024. [Issuer PDF](https://investor.equinix.com/sec-filings/annual-reports/content/0001628280-24-005350/0001628280-24-005350.pdf) · [SEC filing record](https://www.sec.gov/Archives/edgar/data/1101239/000162828024005350/0001628280-24-005350-index.htm)
 
-From the repository root, install the development dependencies once with
-`python -m pip install -e ".[dev]"`. Run the offline check in that environment.
+From the repository root, complete the
+[development setup](../../CONTRIBUTING.md#development-setup) to prepare the
+project environment, then run the offline check.
 
-```sh
-python -m pytest tests/test_public_example.py
+```powershell
+.\.venv\Scripts\python.exe -m pytest tests/test_public_example.py
 ```
 
 The test verifies the PDF's SHA-256, extracts page 93 into a temporary

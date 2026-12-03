@@ -13,23 +13,27 @@ current limitations, see the [README](../README.md).
 
 ## Installation
 
-The documented environment is Windows with Python 3.11.5 or newer. Start in the
-downloaded project folder. If the project is already installed, reuse its
-`.venv` environment. For an interactive installation, run
-`install_dependencies.bat`.
+The documented environment is Windows with 64-bit Python 3.14.10. Start in the
+downloaded project folder. The installer checks the actual interpreter in an
+existing `.venv` before reusing it. Follow the
+[runtime requirements and migration guide](INSTALLATION.md) if that check fails.
+For an interactive installation, run `install_dependencies.bat`.
 
-For an unattended installation, create the environment if it does not exist,
-then install the project with the same dependencies as the installation script:
+For an unattended installation, use the installer with `--no-pause`. It creates
+or reuses `.venv`, verifies pip before package-index access, updates certificates
+and installs the development dependencies. It disables pip input prompts and
+returns a nonzero exit code on failure.
 
 ```powershell
-py -3 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install --editable ".[dev]"
+.\install_dependencies.bat --no-pause
+if ($LASTEXITCODE -ne 0) { throw "Installation failed." }
 ```
 
-Check each command's result before continuing. Verify the installed interface:
+Verify the installed interface after setup succeeds.
 
 ```powershell
 .\.venv\Scripts\python.exe -m financial_statement_extract --help
+if ($LASTEXITCODE -ne 0) { throw "CLI verification failed." }
 ```
 
 Run subsequent commands with this environment's Python executable. Keep
