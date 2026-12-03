@@ -7,6 +7,13 @@ for outstanding checks and the scope of completed validation.
 
 ### Added
 
+- Explicit partial extraction results in the API, CLI, desktop and workbook.
+  Unresolved pages remain visible for review; the CLI returns exit code `3`
+  when it saves a partial workbook.
+- An offline Equinix 2023 filing, expected workbook and accounting-mapping
+  checks for a reproducible public example.
+- An installation guide with a shared, checksum-verified pip bootstrap,
+  unattended setup and an isolated environment migration procedure.
 - An AI agent usage guide covering installation, CLI and Python workflows,
   page-selection review, output inspection, and recovery.
 - A desktop workspace with contextual PDF settings, extraction-stage progress,
@@ -26,6 +33,13 @@ for outstanding checks and the scope of completed validation.
   table methods for comparison.
 - Statement presentation preserves source labels, dates, equity components,
   and investment schedule fields for supported layouts.
+- Recover supported statement headings, fund share classes, investment
+  schedule rows and affiliate rollforwards while retaining source evidence.
+- Optional PyMuPDF balance-sheet recovery adds trailing rows only when both
+  readers agree on reporting periods, existing rows and the continuation.
+- Regression reports verify approved source digests, reject redirected
+  artifact paths and accept explicitly selected, identical relocated PDFs.
+  Mapping comparisons require the approved reference and its complete run list.
 - Setup retains draft values during a session and identifies changes since the
   last successful extraction. Results provide workbook and output-folder actions.
 - Every exported sheet reserves three blank top rows and two width-1 left
@@ -33,6 +47,16 @@ for outstanding checks and the scope of completed validation.
 
 ### Fixed
 
+- Keep HTML footnotes out of reporting-period amounts and preserve fund
+  balances with their originating share classes.
+- Distinguish basic and diluted EPS, fund balances and investment income in
+  accounting mappings. Keep ambiguous source fields visible for review.
+- Preserve the Eagle Point Q1 2026 exporter corrections in a separately
+  documented patch for the original exporter.
+- Apply the verified pip bootstrap before dependency installation in the
+  Windows installer, CI, contributor, agent and release-smoke workflows.
+- Reject unpatched Python runtimes before setup and return a failure status
+  from unsuccessful unattended installation.
 - Repaired selected BDC statement layouts, including amount alignment, wrapped
   disclosures, schedule fields, and separation of per-share section headings.
   Validation covers selected statement pages, not full-filing completeness.
@@ -42,8 +66,21 @@ for outstanding checks and the scope of completed validation.
 - Hardened desktop startup and shutdown behavior: the app refuses hidden-desktop
   startup, shows its main window, and warns before closing a pending extraction.
 
+### Compatibility
+
+- Windows installation and CI target Python 3.14.10 x64. Other eligible Python
+  lines must meet the patch minimums in [installation](docs/INSTALLATION.md).
+  Existing environments with an older interpreter must be recreated.
+- Drag and drop now requires `tkinterdnd2>=0.7.0` for Tcl/Tk 9 compatibility.
+- CLI callers must handle partial-output exit code `3` and review the saved
+  workbook's unresolved issues before using its values.
+
 ### Known limitations
 
+- The December 3 installation validation passed 1,147 tests and representative
+  PDF, HTML and desktop error-recovery checks. The full 217-selection collection
+  was not rerun for this candidate; hosted CI and remaining security follow-ups
+  are recorded in [release readiness](docs/RELEASE_READINESS.md).
 - Unsupported layouts and coverage warnings remain. Successful comparisons
   for selected pages do not establish completeness for other filings.
 - Screen-reader, Windows contrast-theme, and full visual acceptance remain open.
