@@ -5,7 +5,7 @@ import sys
 from collections.abc import Sequence
 
 from financial_statement_extract.api import extract_filing
-from models import PageSelectionReviewRequired
+from financial_statement_extract.models import PageSelectionReviewRequired
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -63,7 +63,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         status = result.status
     except PageSelectionReviewRequired as exc:
-        from extractors import format_page_numbers
+        from financial_statement_extract.extractors import format_page_numbers
         suggestion = format_page_numbers(list(exc.plan.suggested_pages))
         parser.exit(2, f"{exc}\nSuggested pages: {suggestion or '(none)'}\n"
                     "Choose --page-policy suggested or --page-policy exact to continue.\n")

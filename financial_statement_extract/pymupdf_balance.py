@@ -6,8 +6,8 @@ from types import SimpleNamespace
 
 from financial_statement_extract.table_layout import SINGLE_NUMBER
 from financial_statement_extract.workbook_validation import audit_balance_completeness, issue
-from normalization import parse_numeric_token
-from structure import DATE_RE
+from financial_statement_extract.normalization import parse_numeric_token
+from financial_statement_extract.structure import DATE_RE
 
 
 def _compact(value):

@@ -74,6 +74,7 @@ def environment():
 
 def source_files():
     paths = list(ROOT.glob("*.py")) + [ROOT / "pyproject.toml"]
+    paths += list((ROOT / "compat").glob("*.py"))
     paths += [p for p in (ROOT / "financial_statement_extract").rglob("*")
               if p.is_file() and "__pycache__" not in p.parts]
     paths += [ROOT / "scripts/regression_gate.py", ROOT / "scripts/regression_runner.py"]

@@ -13,8 +13,8 @@ evidence fails explicitly. Hosted CI exercises the synthetic tests and the
   --output outputs/acceptance-my-change --workers 8
 ```
 
-The command reads `regression-reference.json`, runs the full prepared collection,
-and checks the actual saved workbooks. It then runs dependency checks, Ruff,
+The command reads `tests/regression-reference.json`, runs all prepared jobs
+and checks the saved workbooks. It then runs dependency checks, Ruff,
 pytest, CLI startup, source/wheel builds, a built-wheel smoke check, and
 `git diff --check`. Source code, tests and documentation must remain unchanged
 during these checks. Neither Git commits nor remote publication are performed.
@@ -31,7 +31,7 @@ pages. The report contains private filing data and belongs under `outputs/`.
 ```
 
 The mapping command reads the sealed baseline, PDF inventory, and full run list
-from the project's active `regression-reference.json`. To inspect a historical
+from `tests/regression-reference.json`. To inspect a historical
 session, supply its independently approved reference with `--reference PATH`.
 The session must match the selected baseline digest and cover its full run list.
 For a relocated input, pass `--source-pdf PATH` to approve a local copy of the
@@ -111,7 +111,7 @@ Use the active reference's manifest hash, not the historical Phase 3 hash.
   --decisions outputs/my-source-review.json `
   --promote-to outputs/regression-approved-next `
   --reason "Describe the source-supported corrections" `
-  --activate-reference regression-reference.json
+  --activate-reference tests/regression-reference.json
 ```
 
 Promotion happens only after all acceptance checks pass. It copies the approved

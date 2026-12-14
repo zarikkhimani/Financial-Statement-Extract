@@ -5,9 +5,9 @@ import pandas as pd
 import pytest
 from openpyxl import load_workbook, Workbook
 
-from audit import _series_value, audit_cross_statement, audit_units
-from excel_writer import write_extraction_workbook
-from pipeline import parse_text_to_result
+from financial_statement_extract.audit import _series_value, audit_cross_statement, audit_units
+from financial_statement_extract.excel_writer import write_extraction_workbook
+from financial_statement_extract.pipeline import parse_text_to_result
 from financial_statement_extract.workbook_validation import (
     audit_balance_grid, audit_cash_grids, audit_equity_grid, audit_recovered_statement,
     audit_selected_page_coverage, audit_source_cross_statement, audit_text_row_coverage, validate_grid,

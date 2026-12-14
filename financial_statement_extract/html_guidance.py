@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from financial_statement_extract.detection import CORE, financial_rows, fingerprint
-from html_extractor import HTML_SUFFIXES, extract_html_filing
+from financial_statement_extract.html_extractor import HTML_SUFFIXES, extract_html_filing
 
 
 def matching_html_guidance(pdf_path: Path, texts: list[str]) -> tuple[dict[str, set[str]], str, tuple[str, ...]]:

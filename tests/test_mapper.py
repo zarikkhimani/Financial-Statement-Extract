@@ -1,6 +1,6 @@
 import pytest
 
-from mapper import map_concept
+from financial_statement_extract.mapper import map_concept
 
 
 def test_deferred_tax_asset_uses_context():

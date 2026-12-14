@@ -4,9 +4,9 @@ import pandas as pd
 import pytest
 from openpyxl import load_workbook
 
-from excel_writer import write_extraction_workbook
+from financial_statement_extract.excel_writer import write_extraction_workbook
 from financial_statement_extract.numeric_layout import accounting_display_grid
-from models import ExtractionResult
+from financial_statement_extract.models import ExtractionResult
 
 
 def grid(row=None, **overrides):

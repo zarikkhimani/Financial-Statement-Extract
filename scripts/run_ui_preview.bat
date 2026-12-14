@@ -1,6 +1,6 @@
 @echo off
-cd /d "%~dp0"
-set "PREVIEW_PYTHON=%~dp0.venv\Scripts\python.exe"
+cd /d "%~dp0.." || exit /b 1
+set "PREVIEW_PYTHON=%CD%\.venv\Scripts\python.exe"
 
 if not exist "%PREVIEW_PYTHON%" (
     echo Project environment not found. Run install_dependencies.bat first.

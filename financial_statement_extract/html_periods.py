@@ -8,8 +8,8 @@ from dataclasses import dataclass, replace
 
 from bs4 import Tag
 
-from normalization import CURRENCY_SYMBOLS, parse_numeric_token
-from structure import (
+from financial_statement_extract.normalization import CURRENCY_SYMBOLS, parse_numeric_token
+from financial_statement_extract.structure import (
     DATE_RE, FUND_CLASS_RE, MONTH_COUNT_RE, MONTH_RE, YEAR_RE,
     detect_statement_heading_type, is_period_header_line,
 )

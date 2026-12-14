@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from pipeline import build_output_filename
+from financial_statement_extract.pipeline import build_output_filename
 
 
 def statement(company="Acme Corp.", periods=None):

@@ -71,7 +71,7 @@ def test_acceptance_requires_complete_evidence_and_reports_limits(project):
     assert result["public_release_authorized"] is False
     assert result["collection_execution"] == {"launched_runs": 0, "reused_runs": 2, "complete": True}
     assert [c["name"] for c in result["checks"]] == ["dependencies", "lint", "tests", "cli", "build", "diff"]
-    assert not (project["root"] / "regression-reference.json").exists()
+    assert not (project["root"] / "tests/regression-reference.json").exists()
 
 
 def test_partial_downgrade_cannot_be_accepted_or_promoted(project, monkeypatch):
@@ -107,7 +107,7 @@ def test_reviewed_recovery_promotes_as_partial_and_stays_distinct(project, monke
     assert result["public_release_authorized"] is False
     assert result["collection_execution"] == {"launched_runs": 0, "reused_runs": 2, "complete": True}
     assert [c["name"] for c in result["checks"]] == ["dependencies", "lint", "tests", "cli", "build", "diff"]
-    assert not (project["root"] / "regression-reference.json").exists()
+    assert not (project["root"] / "tests/regression-reference.json").exists()
 
 
 @pytest.mark.parametrize("problem", ["partial", "interrupted", "missing", "corrupt", "code", "environment", "input", "excluded_input"])
@@ -193,7 +193,7 @@ def test_reviewed_correction_promotes_new_reference_and_blocks_rollback(project,
         {"issue_id": e["issue_id"], "reason": "Synthetic source correction", "source_evidence": "Synthetic fixture D9 = 1251"}
         for e in events]})
     target = project["root"] / "outputs/approved"
-    active = project["root"] / "regression-reference.json"
+    active = project["root"] / "tests/regression-reference.json"
     assert release.main(project["args"] + ["--decisions", str(decisions), "--promote-to", str(target),
         "--reason", "Reviewed synthetic correction", "--activate-reference", str(active)]) == 0
     reference, _, index, entries, _ = release.load_reference(active)
@@ -229,31 +229,37 @@ def test_reference_inventory_rejects_unaccounted_or_missing_pdf(project):
         release.load_reference(project["reference"])
 
 
-def test_run_command_executes_collection_before_accepting(project):
-    arguments = list(project["args"])
-    arguments[0] = "run"
+def test_run_command_uses_default_reference_and_executes_collection_before_accepting(project):
+    reference = gate.read_json(project["reference"])
+    reference["input_inventory"] = project["inputs"].relative_to(project["root"]).as_posix()
+    gate.write_json(project["root"] / "tests/regression-reference.json", reference)
+    arguments = ["run", "--session", str(project["session"]), "--output", str(project["output"])]
     assert release.main(arguments) == 0
     result = gate.read_json(project["output"] / "acceptance.json")
     assert result["collection_execution"]["launched_runs"] == 2
 
 
-@pytest.mark.parametrize("mismatch", [False, True])
-def test_wheel_checks_declared_modules_and_ignores_unshipped_legacy_code(tmp_path, monkeypatch, mismatch):
+@pytest.mark.parametrize("mismatch", [None, "app.py", "financial_statement_extract/cli.py"])
+def test_wheel_checks_installed_aliases_and_packaged_code(tmp_path, monkeypatch, mismatch):
     root = tmp_path / "root"
     package = root / "financial_statement_extract"
     package.mkdir(parents=True)
-    (root / "app.py").write_text("# packaged module\n")
+    (root / "app.py").write_text("# checkout launcher\n")
+    (root / "compat").mkdir()
+    (root / "compat/app.py").write_text("# installed alias\n")
     (root / "z27.py").write_text("# preserved legacy code, not shipped\n")
-    (root / "pyproject.toml").write_text('[tool.setuptools]\npy-modules = ["app"]\n')
+    (root / "pyproject.toml").write_text('[tool.setuptools]\npackage-dir = {"" = "compat"}\npy-modules = ["app"]\n')
     (package / "__init__.py").write_text("")
     (package / "cli.py").write_text('def main(argv):\n    print("synthetic CLI")\n')
     output = root / "output"
     (output / "dist").mkdir(parents=True)
-    paths = [root / "app.py", root / "z27.py", package / "__init__.py", package / "cli.py"]
+    paths = [root / "app.py", root / "z27.py", root / "compat/app.py", package / "__init__.py", package / "cli.py"]
     with ZipFile(output / "dist/synthetic.whl", "w") as archive:
         for path in paths:
-            if path.name != "z27.py":
-                archive.writestr(path.relative_to(root).as_posix(), b"# wrong source" if mismatch and path.name == "app.py" else path.read_bytes())
+            if path.parent == root:
+                continue
+            relative = path.relative_to(root).as_posix().removeprefix("compat/")
+            archive.writestr(relative, b"# wrong source" if relative == mismatch else path.read_bytes())
     monkeypatch.setattr(release, "ROOT", root)
     monkeypatch.setattr(runner, "source_files", lambda: paths)
     if mismatch:

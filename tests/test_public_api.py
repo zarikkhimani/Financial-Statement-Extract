@@ -1,12 +1,24 @@
+import importlib
 from pathlib import Path
+import tomllib
 
 import financial_statement_extract
-import pipeline
+from financial_statement_extract import pipeline
 
 
 def test_package_exposes_a_small_stable_api():
     assert financial_statement_extract.__version__ == "0.2.0a1"
     assert financial_statement_extract.extract_to_excel is financial_statement_extract.extract_filing
+
+
+def test_legacy_imports_resolve_to_the_same_packaged_modules(monkeypatch):
+    root = Path(__file__).resolve().parents[1]
+    config = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["setuptools"]
+    monkeypatch.syspath_prepend(str(root / config["package-dir"][""]))
+    names = {path.stem for path in (root / "compat").glob("*.py")}
+    assert names == set(config["py-modules"])
+    for name in sorted(names):
+        assert importlib.import_module(name) is importlib.import_module(f"financial_statement_extract.{name}")
 
 
 def test_extract_filing_delegates_to_the_pipeline(monkeypatch, tmp_path):

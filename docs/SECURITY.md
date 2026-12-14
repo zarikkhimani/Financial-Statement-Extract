@@ -59,7 +59,7 @@ the November 2026 dependency review. Upper bounds remain in `pyproject.toml`
 to keep future major upgrades explicit.
 
 Dependency changes must pass the full local collection comparison as well as
-the normal tests and build checks. See [collection acceptance](docs/REGRESSION_RELEASE.md).
+the normal tests and build checks. See [collection acceptance](REGRESSION_RELEASE.md).
 An advisory lookup is a check for known issues, not a guarantee of security.
 
 ## Known limitations

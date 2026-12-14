@@ -6,10 +6,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from app import FinancialExtractorApp
+from financial_statement_extract.app import FinancialExtractorApp
 from financial_statement_extract.ui.lifecycle import JobPhase
 from financial_statement_extract.ui.theme import apply_theme
-from models import ExtractionResult
+from financial_statement_extract.models import ExtractionResult
 
 
 @pytest.fixture
@@ -24,10 +24,10 @@ def make_workspace(monkeypatch, tk_runtime):
         assert threading.get_ident() == ui_thread
         dialogs.append((kind, title, message))
 
-    monkeypatch.setattr("app.messagebox.showinfo", lambda *args, **kw: record_dialog("info", *args, **kw))
-    monkeypatch.setattr("app.messagebox.showerror", lambda *args, **kw: record_dialog("error", *args, **kw))
-    monkeypatch.setattr("app.filedialog.askopenfilename", lambda **_kw: "")
-    monkeypatch.setattr("app.filedialog.askdirectory", lambda **_kw: "")
+    monkeypatch.setattr("financial_statement_extract.app.messagebox.showinfo", lambda *args, **kw: record_dialog("info", *args, **kw))
+    monkeypatch.setattr("financial_statement_extract.app.messagebox.showerror", lambda *args, **kw: record_dialog("error", *args, **kw))
+    monkeypatch.setattr("financial_statement_extract.app.filedialog.askopenfilename", lambda **_kw: "")
+    monkeypatch.setattr("financial_statement_extract.app.filedialog.askdirectory", lambda **_kw: "")
 
     def make(runner, **kwargs):
         root = tk.Toplevel(tk_runtime)
@@ -55,7 +55,7 @@ def unexpected_runner(*_args):
 
 
 def test_partial_result_has_distinct_lifecycle_and_openable_output(make_workspace, tmp_path):
-    from models import PartialExtractionIssue
+    from financial_statement_extract.models import PartialExtractionIssue
 
     result = ExtractionResult({}, [], [], [], [], {}, [], [], [],
                               partial_issues=[PartialExtractionIssue("overlap", "Schedule of Investments",
@@ -217,14 +217,14 @@ def test_native_job_flow_keeps_snapshot_and_restores_controls(make_workspace, tm
 
 def test_large_selection_review_cancel_and_html_keeps_pdf_draft(make_workspace, tmp_path, monkeypatch):
     from financial_statement_extract.page_selection import build_page_plan
-    from models import PageSelectionReviewRequired
+    from financial_statement_extract.models import PageSelectionReviewRequired
 
     def preflight(*args):
         raise PageSelectionReviewRequired(build_page_plan(args[0], [], list(range(1, 22)), "manual"))
 
     app, _dialogs = make_workspace(preflight)
     confirmations = []
-    monkeypatch.setattr("app.messagebox.askyesnocancel", lambda *a, **k: confirmations.append(a) or None)
+    monkeypatch.setattr("financial_statement_extract.app.messagebox.askyesnocancel", lambda *a, **k: confirmations.append(a) or None)
     source = tmp_path / "filing.pdf"
     source.write_bytes(b"Synthetic fixture for an injected runner")
     app.pdf_path.set(str(source))
@@ -263,7 +263,7 @@ def test_page_review_resumes_only_with_explicit_policy(make_workspace, tmp_path,
     plan = build_page_plan(request.input_path, [], list(range(1, 14)), "manual")
     requests = []
     app.controller = SimpleNamespace(is_running=False, start=requests.append)
-    monkeypatch.setattr("app.messagebox.askyesnocancel", lambda *a, **k: choice)
+    monkeypatch.setattr("financial_statement_extract.app.messagebox.askyesnocancel", lambda *a, **k: choice)
     app._review_page_selection(plan, request)
     assert len(requests) == 1
     assert requests[0].page_policy == policy
@@ -348,15 +348,15 @@ def test_chooser_cancel_invalid_paths_and_missing_source_preserve_draft(make_wor
     app, dialogs = make_workspace(unexpected_runner)
     source = tmp_path / "filing.pdf"
     source.write_bytes(b"%PDF-1.4")
-    monkeypatch.setattr("app.filedialog.askopenfilename", lambda **_kw: str(source))
+    monkeypatch.setattr("financial_statement_extract.app.filedialog.askopenfilename", lambda **_kw: str(source))
     app.pdf_run_button.invoke()
     assert app.state.input_path == str(source)
     assert app.pdf_run_button.cget("text") == "Extract to Excel"
-    monkeypatch.setattr("app.filedialog.askdirectory", lambda **_kw: str(tmp_path / "destination"))
+    monkeypatch.setattr("financial_statement_extract.app.filedialog.askdirectory", lambda **_kw: str(tmp_path / "destination"))
     app._choose_output_dir()
     draft = app.state.draft_key()
-    monkeypatch.setattr("app.filedialog.askopenfilename", lambda **_kw: "")
-    monkeypatch.setattr("app.filedialog.askdirectory", lambda **_kw: "")
+    monkeypatch.setattr("financial_statement_extract.app.filedialog.askopenfilename", lambda **_kw: "")
+    monkeypatch.setattr("financial_statement_extract.app.filedialog.askdirectory", lambda **_kw: "")
     app._choose_pdf()
     app._choose_output_dir()
     assert app.state.draft_key() == draft
@@ -460,7 +460,7 @@ def test_review_resume_failure_restores_action_and_retains_request(make_workspac
     def fail_resume(_request):
         raise RuntimeError("Could not resume worker")
 
-    monkeypatch.setattr("app.messagebox.askyesnocancel", review)
+    monkeypatch.setattr("financial_statement_extract.app.messagebox.askyesnocancel", review)
     monkeypatch.setattr(app.controller, "start", fail_resume)
     app._review_page_selection(plan, request)
     assert app.lifecycle.phase is JobPhase.ERROR
@@ -507,7 +507,7 @@ for index in range(20):
     else:
         job.succeed()
         assert job.phase is JobPhase.SUCCEEDED
-assert not {'pipeline', 'pandas', 'pdfplumber', 'camelot'} & sys.modules.keys()
+assert not {'financial_statement_extract.pipeline', 'pandas', 'pdfplumber', 'camelot'} & sys.modules.keys()
 assert len(calls) == 20
 """], capture_output=True, text=True, timeout=20)
     assert completed.returncode == 0, completed.stderr
@@ -559,7 +559,7 @@ def test_progress_keeps_ui_responsive_and_is_rendered_only_on_ui_thread(make_wor
         assert tick == [True]
         assert app.controller.is_running
         assert app.pdf_run_button.instate(["disabled"])
-        monkeypatch.setattr("app.messagebox.askyesno", lambda *_args, **_kw: False)
+        monkeypatch.setattr("financial_statement_extract.app.messagebox.askyesno", lambda *_args, **_kw: False)
         app._on_close()
         assert not app.closing and app.controller.is_running
         # A stale report from a different request cannot replace this stage.

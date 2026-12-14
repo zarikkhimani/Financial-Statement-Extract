@@ -5,7 +5,7 @@ import pdfplumber
 
 from financial_statement_extract.detection import detect_statement_plan, is_section_boundary, source_headings
 from financial_statement_extract.html_guidance import matching_html_guidance
-from normalization import normalize_financial_text
+from financial_statement_extract.normalization import normalize_financial_text
 
 
 def scan_pdf_statements(path: Path):

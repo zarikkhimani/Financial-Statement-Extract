@@ -5,11 +5,11 @@ from openpyxl import load_workbook
 import pandas as pd
 import pytest
 
-from excel_writer import _write_statement_sheet
-from extractors import extract_page_text_pdfplumber
+from financial_statement_extract.excel_writer import _write_statement_sheet
+from financial_statement_extract.extractors import extract_page_text_pdfplumber
 from tests.pdf_fixture import write_text_pdf
 from financial_statement_extract.cash_flow_layout import recover_cash_flow_tables
-from models import StatementPage, StatementPagePlan
+from financial_statement_extract.models import StatementPage, StatementPagePlan
 
 
 PAGE_1 = """Example Fund

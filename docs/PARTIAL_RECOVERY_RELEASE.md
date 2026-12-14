@@ -1,7 +1,7 @@
 # Reviewed partial-recovery reference
 
 The local reference at `outputs/partial-recovery-phase7-20261122/approved-baseline/`
-preserves the final combined recovery version. `regression-reference.json`
+preserves the final combined recovery version. `tests/regression-reference.json`
 identifies its sealed manifest. It retains the 213 previously successful exports
 and adds four source-reviewed partial workbooks. Earlier income, period-column,
 table-ending and completeness repairs remain protected. The original baseline

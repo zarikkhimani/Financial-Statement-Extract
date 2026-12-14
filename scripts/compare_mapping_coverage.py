@@ -52,7 +52,7 @@ def compare_cells(before, after):
 
 def compare_session(session, *, reference_path=None, relocated_sources=None):
     reference, baseline, _, entries, _ = release.load_reference(
-        reference_path or ROOT / "regression-reference.json", relocated_sources=relocated_sources,
+        reference_path or ROOT / release.DEFAULT_REFERENCE, relocated_sources=relocated_sources,
     )
     plan = gate.read_json(gate.evidence_file(session, "session.json"))
     if plan["baseline_manifest_sha256"] != reference["baseline_manifest_sha256"]:
@@ -89,7 +89,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--session", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True, help="New private JSON report")
-    parser.add_argument("--reference", type=Path, help="Trusted collection reference (default: regression-reference.json)")
+    parser.add_argument("--reference", type=Path,
+                        help=f"Trusted collection reference (default: {release.DEFAULT_REFERENCE})")
     parser.add_argument("--source-pdf", type=Path, action="append", default=[],
                         help="Explicitly approved relocated PDF; repeat for multiple files")
     args = parser.parse_args(argv)

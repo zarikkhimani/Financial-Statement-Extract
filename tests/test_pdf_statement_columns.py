@@ -5,7 +5,7 @@ import pytest
 
 from financial_statement_extract import extract_filing
 from pdf_fixture import write_text_pdf
-from structure import detect_statement_heading_type
+from financial_statement_extract.structure import detect_statement_heading_type
 
 
 @pytest.mark.parametrize("pages", ["auto", "1"])

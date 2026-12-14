@@ -2,7 +2,7 @@ import pytest
 from openpyxl import load_workbook
 
 from financial_statement_extract import extract_filing
-from statements import parse_financial_statements
+from financial_statement_extract.statements import parse_financial_statements
 
 
 def fund_text(labels, caption=""):

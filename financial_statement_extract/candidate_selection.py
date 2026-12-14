@@ -7,7 +7,7 @@ from collections import Counter, defaultdict
 import re
 
 from financial_statement_extract.detection import financial_rows
-from normalization import normalize_financial_text, parse_numeric_token
+from financial_statement_extract.normalization import normalize_financial_text, parse_numeric_token
 
 NUMBER = re.compile(r"(?<!\w)\d[\d,]*(?:\.\d+)?")
 

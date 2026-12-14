@@ -6,7 +6,7 @@ import pytest
 from financial_statement_extract.candidate_selection import normalize_selected_cells, preserve_complete_candidates
 from financial_statement_extract.cash_flow_layout import _headers, recover_cash_flow_tables
 from financial_statement_extract.equity_layout import EquityLayoutError, _component_headers, equity_component_grid
-from structure import detect_statement_unit_note
+from financial_statement_extract.structure import detect_statement_unit_note
 from table_completeness_cases import CASES, SnapshotPage, replay
 from test_cash_flow_layout import candidate, source_and_plan
 

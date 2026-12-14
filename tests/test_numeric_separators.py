@@ -2,12 +2,12 @@ from openpyxl import load_workbook
 import pandas as pd
 import pytest
 
-from excel_writer import write_extraction_workbook
+from financial_statement_extract.excel_writer import write_extraction_workbook
 from financial_statement_extract import extract_filing
 from financial_statement_extract.detection import financial_rows
 from financial_statement_extract.table_layout import grid_has_data
-from normalization import parse_numeric_token
-from pipeline import parse_text_to_result
+from financial_statement_extract.normalization import parse_numeric_token
+from financial_statement_extract.pipeline import parse_text_to_result
 
 
 @pytest.mark.parametrize("source", [

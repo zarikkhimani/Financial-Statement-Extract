@@ -4,11 +4,11 @@ from copy import deepcopy
 from openpyxl import load_workbook
 import pytest
 
-import pipeline
+from financial_statement_extract import pipeline
 from financial_statement_extract import extract_filing
 from financial_statement_extract import statement_spacing as spacing
 from financial_statement_extract.page_selection import build_page_plan
-from statements import parse_financial_statements
+from financial_statement_extract.statements import parse_financial_statements
 from test_schedule_recovery import cells_for, grid
 
 
@@ -100,7 +100,7 @@ def test_narrative_toc_and_unsupported_headings_do_not_open_pdf(monkeypatch, hea
 
 
 def test_singular_cash_flow_heading_is_source_bound_without_global_alias_changes(monkeypatch):
-    from structure import detect_statement_heading_type
+    from financial_statement_extract.structure import detect_statement_heading_type
 
     title = "CONSOLIDATED STATEMENTS OF CASH FLOW"
     lines = ["Example Company", title, "Year Ended December 31,", "2026 2025",

@@ -1,4 +1,4 @@
-from app import FinancialExtractorApp
+from financial_statement_extract.app import FinancialExtractorApp
 from financial_statement_extract.ui.controller import ExtractionController
 from financial_statement_extract.ui.lifecycle import JobLifecycle
 from financial_statement_extract.ui.state import WorkspaceState
@@ -55,7 +55,7 @@ def test_exit_warns_with_active_worker_and_defaults_to_staying_open(monkeypatch,
         app._on_close()  # A nested close event must not open a second prompt.
         return confirmed
 
-    monkeypatch.setattr("app.messagebox.askyesno", confirm)
+    monkeypatch.setattr("financial_statement_extract.app.messagebox.askyesno", confirm)
 
     app._on_close()
     assert app.closing is confirmed
@@ -93,7 +93,7 @@ def test_exit_warns_until_queued_outcome_is_consumed(monkeypatch):
     app.lifecycle.begin(draft.to_request(), draft.draft_key())
     app.closing = app._confirming_close = False
     calls = []
-    monkeypatch.setattr("app.messagebox.askyesno", lambda *args, **kw: calls.append(args) or False)
+    monkeypatch.setattr("financial_statement_extract.app.messagebox.askyesno", lambda *args, **kw: calls.append(args) or False)
     app._on_close()
     assert len(calls) == 1
     assert not app.closing

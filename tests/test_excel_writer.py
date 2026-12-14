@@ -6,9 +6,9 @@ from openpyxl import load_workbook
 import pandas as pd
 import pytest
 
-from excel_writer import write_extraction_workbook
-from models import ExtractionResult
-from pipeline import parse_text_to_result
+from financial_statement_extract.excel_writer import write_extraction_workbook
+from financial_statement_extract.models import ExtractionResult
+from financial_statement_extract.pipeline import parse_text_to_result
 
 
 @pytest.mark.parametrize("source_type", ["pdf", "html"])

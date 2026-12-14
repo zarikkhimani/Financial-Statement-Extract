@@ -3,10 +3,10 @@ from types import SimpleNamespace
 import pandas as pd
 from openpyxl import load_workbook
 
-from excel_writer import _write_statement_sheet
+from financial_statement_extract.excel_writer import _write_statement_sheet
 from financial_statement_extract.affiliate_rollforward import _amount, restore_affiliate_grids
 from financial_statement_extract.detection import page_evidence
-from models import StatementPage, StatementPagePlan
+from financial_statement_extract.models import StatementPage, StatementPagePlan
 
 
 def test_affiliate_movement_columns_keep_reported_dashes_and_wrapped_amounts(tmp_path):

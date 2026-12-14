@@ -10,7 +10,7 @@ Interaction thesis: native hover and keyboard-focus feedback identify actionable
 
 ## Review preview
 
-Run `run_ui_preview.bat`, or:
+From the repository root, run `.\scripts\run_ui_preview.bat` or use the Python module.
 
 ```powershell
 .\.venv\Scripts\python.exe -m financial_statement_extract.ui.preview

@@ -5,8 +5,8 @@ from collections import Counter, defaultdict
 import re
 
 from financial_statement_extract.table_layout import SINGLE_NUMBER, selected_grids
-from normalization import parse_numeric_token
-from structure import detect_statement_unit_note
+from financial_statement_extract.normalization import parse_numeric_token
+from financial_statement_extract.structure import detect_statement_unit_note
 
 
 KIND = "ScheduleOfInvestments"

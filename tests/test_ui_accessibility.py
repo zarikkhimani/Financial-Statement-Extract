@@ -4,7 +4,7 @@ from tkinter import ttk
 
 import pytest
 
-from models import ExtractionResult
+from financial_statement_extract.models import ExtractionResult
 from test_ui_workspace import make_workspace as _workspace_fixture, unexpected_runner
 
 make_workspace = _workspace_fixture

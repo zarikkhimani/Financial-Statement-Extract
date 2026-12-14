@@ -7,12 +7,12 @@ from typing import Iterable
 
 import pandas as pd
 
-from config import EPS_HEADING, SECTION_HINTS
+from financial_statement_extract.config import EPS_HEADING, SECTION_HINTS
 from financial_statement_extract.fund_balances import dated_balance_roles, fund_source_blocks, is_dated_net_assets
-from mapper import map_concept
-from models import MappingResult, ParsedToken
-from normalization import SOURCE_NUMBER_BODY, normalize_financial_text, parse_numeric_token
-from structure import (
+from financial_statement_extract.mapper import map_concept
+from financial_statement_extract.models import MappingResult, ParsedToken
+from financial_statement_extract.normalization import SOURCE_NUMBER_BODY, normalize_financial_text, parse_numeric_token
+from financial_statement_extract.structure import (
     DATE_RE,
     detect_partners_capital_value_headers,
     detect_period_labels,

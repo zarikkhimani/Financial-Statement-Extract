@@ -46,7 +46,8 @@ def mapping_session(corpus, harness, tmp_path, monkeypatch):
     inventory = tmp_path / "pdf-inventory.json"
     gate.write_json(inventory, [{"original": job["source_path"], "sha256": job["input_sha256"]}])
     digest = reseal(baseline)
-    reference = tmp_path / "regression-reference.json"
+    reference = tmp_path / "tests/regression-reference.json"
+    reference.parent.mkdir()
     gate.write_json(reference, {"schema_version": 1, "baseline": str(baseline), "baseline_manifest_sha256": digest,
                                 "input_inventory": str(inventory), "input_inventory_sha256": gate.sha(inventory)})
     monkeypatch.setattr(mapping, "ROOT", tmp_path)

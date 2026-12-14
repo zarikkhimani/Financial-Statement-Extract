@@ -6,7 +6,7 @@ across 26 of the 27 affected filings. Phase 5 accepted all 217 prepared runs:
 52 source-reviewed improved exports, 161 unchanged exports and four unchanged
 known failures. All 674 tests passed. Three input exceptions remain documented.
 
-The active reference is selected by `regression-reference.json`. Phase 6 uses
+The active reference is selected by `tests/regression-reference.json`. Phase 6 uses
 the supported acceptance command to promote the reviewed outputs into a new
 sealed baseline, preserves the old baseline, and checks that prior outputs
 which lose the repaired numbers are rejected. Neither source accuracy nor

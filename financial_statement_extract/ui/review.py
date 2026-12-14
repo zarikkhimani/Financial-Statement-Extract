@@ -10,7 +10,7 @@ from tkinter import ttk, Menu
 
 from tkinterdnd2 import TkinterDnD
 
-from path_policy import normalize_path
+from financial_statement_extract.path_policy import normalize_path
 from .review_samples import CASES
 from .workspace import FinancialExtractorApp
 

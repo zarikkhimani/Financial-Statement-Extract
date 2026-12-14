@@ -107,7 +107,7 @@ def test_review_import_is_light_and_interactive_close_is_clean(tmp_path):
     completed = subprocess.run([sys.executable, "-c", """
 import sys
 from financial_statement_extract.ui import review
-assert not {'pipeline', 'pandas', 'pdfplumber', 'camelot'} & sys.modules.keys()
+assert not {'financial_statement_extract.pipeline', 'pandas', 'pdfplumber', 'camelot'} & sys.modules.keys()
 original = review.FinancialExtractorApp.__init__
 def init(self, root, **kwargs):
     original(self, root, **kwargs)

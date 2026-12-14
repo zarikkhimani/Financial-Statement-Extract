@@ -451,7 +451,7 @@ def test_partial_baseline_retains_status_and_requires_review_to_clear_issues(cor
 
 
 def test_capture_records_partial_output_and_process_exit(corpus, tmp_path, monkeypatch):
-    from models import PartialExtractionIssue, StatementPagePlan
+    from financial_statement_extract.models import PartialExtractionIssue, StatementPagePlan
     from test_partial_results import result as make_result
     import financial_statement_extract
 

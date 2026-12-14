@@ -6,7 +6,7 @@ import pytest
 from financial_statement_extract.income_periods import prepare_income_parser_rows, resolve_income_periods
 from income_geometry_case import CASE, PFX_CASE
 from income_period_cases import CASES
-from statements import parse_financial_statements
+from financial_statement_extract.statements import parse_financial_statements
 
 
 def fake_pdf(monkeypatch, data):

@@ -10,8 +10,14 @@ from dataclasses import dataclass, field
 from itertools import combinations
 import re
 
-from normalization import normalize_financial_text, parse_numeric_token
-from structure import DATE_RE, MONTH_RE, YEAR_RE, detect_period_labels, split_statement_sections
+from financial_statement_extract.normalization import normalize_financial_text, parse_numeric_token
+from financial_statement_extract.structure import (
+    DATE_RE,
+    MONTH_RE,
+    YEAR_RE,
+    detect_period_labels,
+    split_statement_sections,
+)
 
 
 DURATION = re.compile(r"\b(?:(three|six|nine|twelve|\d{1,2})\s+months?|((?:one\s+)?year))\b", re.I)
@@ -211,7 +217,7 @@ def prepare_income_parser_rows(pdf_path, rows):
     count = len(layout.labels)
     # A currency sign attached to the previous value is a new value's prefix,
     # not part of the row label. Only accept a complete header-sized row.
-    from statements import VALUE_TOKEN, _match_desc_first
+    from financial_statement_extract.statements import VALUE_TOKEN, _match_desc_first
     currency_rows = {}
     for row in section:
         text = normalize_financial_text(row.get("raw_text", ""))

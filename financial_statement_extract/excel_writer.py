@@ -10,9 +10,9 @@ from typing import BinaryIO
 
 import pandas as pd
 
-from models import ExtractionResult
-from path_policy import normalize_path
-from normalization import parse_numeric_token
+from financial_statement_extract.models import ExtractionResult
+from financial_statement_extract.path_policy import normalize_path
+from financial_statement_extract.normalization import parse_numeric_token
 from financial_statement_extract.table_layout import SINGLE_NUMBER, equity_display_grid
 from financial_statement_extract.schedule_layout import schedule_display_grid
 from financial_statement_extract.numeric_layout import accounting_display_grid

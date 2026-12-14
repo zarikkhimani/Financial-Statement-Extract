@@ -3,9 +3,9 @@ from types import SimpleNamespace
 import pandas as pd
 from openpyxl import load_workbook
 
-from excel_writer import _write_statement_sheet
+from financial_statement_extract.excel_writer import _write_statement_sheet
 from financial_statement_extract.equity_layout import _ruled_equity_blocks, recover_pdf_equity_tables
-from models import StatementPage, StatementPagePlan
+from financial_statement_extract.models import StatementPage, StatementPagePlan
 
 
 def _page_with_wrapped_equity_rows(with_header, *, shift=False):

@@ -4,7 +4,7 @@ import pytest
 
 from financial_statement_extract.table_layout import organize_source_tables
 from financial_statement_extract.workbook_validation import audit_balance_completeness
-from statements import _parse_statement_section
+from financial_statement_extract.statements import _parse_statement_section
 
 
 @pytest.mark.parametrize("printed,displayed", [("Assets", "Assets"), ("Other", "A\nssets")])

@@ -93,7 +93,7 @@ Phase 6 uses the reviewed Phase 5 outputs as the next local baseline. Future
 changes must preserve the recovered rows and ending balances, as well as the
 earlier number and period-column fixes. The previous baseline is retained.
 
-Use `scripts/regression_release.py` with `regression-reference.json` for future
+Use `scripts/regression_release.py` with `tests/regression-reference.json` for future
 changes. The completed promotion and rollback checks are recorded in
 `outputs/regression-table-completeness-phase6/`. The 133 unconfirmed review
 scopes, four known extraction failures and three input exceptions remain open.

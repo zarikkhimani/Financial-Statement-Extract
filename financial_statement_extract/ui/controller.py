@@ -8,7 +8,7 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 
-from models import ExtractionResult, PageSelectionReviewRequired
+from financial_statement_extract.models import ExtractionResult, PageSelectionReviewRequired
 from financial_statement_extract.progress import ProgressReporter
 
 from .state import JobRequest
@@ -20,7 +20,7 @@ ExtractionRunner = Callable[[str, str, dict[str, str], str], tuple[ExtractionRes
 def run_extraction(input_path: str, pages: str, metadata: dict, output_dir: str, *,
                    page_policy: str = "review", progress: ProgressReporter | None = None):
     """Load the heavy extraction stack only after the user starts a job."""
-    from pipeline import extract_filing_to_workbook
+    from financial_statement_extract.pipeline import extract_filing_to_workbook
 
     return extract_filing_to_workbook(input_path, pages, metadata, output_dir,
                                      page_policy=page_policy, progress=progress)

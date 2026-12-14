@@ -4,9 +4,9 @@ from types import SimpleNamespace
 import pandas as pd
 from openpyxl import load_workbook
 
-from excel_writer import _write_statement_sheet
+from financial_statement_extract.excel_writer import _write_statement_sheet
 from financial_statement_extract.schedule_source_rows import retain_missing_schedule_rows
-from models import StatementPage, StatementPagePlan
+from financial_statement_extract.models import StatementPage, StatementPagePlan
 
 
 def test_gridless_pages_keep_only_corroborated_literal_rows_with_source_coordinates(tmp_path):

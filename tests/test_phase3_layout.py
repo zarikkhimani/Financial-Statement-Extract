@@ -7,9 +7,9 @@ import pytest
 
 from financial_statement_extract.pdf_layout import equity_grid
 from financial_statement_extract.table_layout import covered_pages, equity_display_grid, organize_source_tables, selected_grids
-from html_extractor import _table_grid
-from models import StatementPage, StatementPagePlan
-from pipeline import extract_html_to_workbook
+from financial_statement_extract.html_extractor import _table_grid
+from financial_statement_extract.models import StatementPage, StatementPagePlan
+from financial_statement_extract.pipeline import extract_html_to_workbook
 
 
 EQUITY = """<html><body><h2>Statements of Stockholders’ Equity</h2><table>
@@ -155,7 +155,7 @@ def test_pdf_equity_geometry_includes_open_header_and_row_between_table_boxes():
 
 @pytest.mark.parametrize("strategy,expected_calls", [("adaptive", []), ("all", ["1"])])
 def test_pdf_scheduler_skips_redundant_methods_only_with_coverage(tmp_path, monkeypatch, strategy, expected_calls):
-    import pipeline
+    from financial_statement_extract import pipeline
     source = tmp_path / "source.pdf"
     source.touch()
     rows = [dict(source_page=1, raw_text=line) for line in ["Income Statements", "2026 2025", "Revenue 100 90", "Net income 10 9"]]

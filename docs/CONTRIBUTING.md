@@ -9,7 +9,7 @@ Before opening an issue or pull request, please remove all confidential or ident
 On Windows, run `install_dependencies.bat` from the repository root. It creates or reuses `.venv`, verifies the pip bootstrap and installs the project with its development tools. Use `install_dependencies.bat --no-pause` for unattended setup.
 
 Use 64-bit Python 3.14.10 for Windows development. See
-[runtime requirements and migration](docs/INSTALLATION.md) for explicit
+[runtime requirements and migration](INSTALLATION.md) for explicit
 interpreter selection and existing environments. Manual equivalent:
 
 ```powershell
@@ -47,4 +47,4 @@ Add regression tests for bug fixes and document any change to extraction semanti
 
 Please keep changes focused, explain user-visible behavior, list the checks run, and identify any limitations that were not tested. A change is not ready to merge while required CI checks are failing.
 
-By contributing, you agree that your contribution will be licensed under the repository's [MIT License](LICENSE).
+By contributing, you agree that your contribution will be licensed under the repository's [MIT License](../LICENSE).

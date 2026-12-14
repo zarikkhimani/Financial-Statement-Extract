@@ -12,8 +12,8 @@ review tooling and evidence, not new ornamental styling or extraction behavior.
 
 ## Repeatable live review
 
-Run `run_ui_review.bat`. This is the production workspace with an extra **Review
-cases** menu and a review-session label, not the Phase 2 simulation. Select a case,
+Run `.\scripts\run_ui_review.bat` from the repository root. The production workspace
+opens with a **Review cases** menu and a review-session label. Select a case,
 then choose **Extract to Excel**. Generated inputs and real output workbooks stay in
 a fresh, ignored `tmp/ui-review/session-*` directory. Nothing is overwritten or
 automatically removed. Ordinary `run.bat` remains the normal launcher.

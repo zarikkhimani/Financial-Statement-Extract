@@ -10,8 +10,13 @@ import re
 
 import pandas as pd
 
-from normalization import parse_numeric_token
-from structure import DATE_RE, detect_statement_heading_type, detect_statement_unit_note, infer_company_name
+from financial_statement_extract.normalization import parse_numeric_token
+from financial_statement_extract.structure import (
+    DATE_RE,
+    detect_statement_heading_type,
+    detect_statement_unit_note,
+    infer_company_name,
+)
 from financial_statement_extract.schedule_layout import merge_overlapping_schedule_tables, recover_overlapping_schedule_tables
 from financial_statement_extract.cash_flow_layout import recover_cash_flow_tables
 
@@ -120,7 +125,7 @@ def grid_has_data(block: dict) -> bool:
 def retain_unresolved_pdf_tables(statements, tables, plan, text_rows, partial_issues):
     """Export source evidence when a detected statement has no usable column mapping."""
     from financial_statement_extract.detection import financial_rows, is_section_boundary
-    from models import PartialExtractionIssue
+    from financial_statement_extract.models import PartialExtractionIssue
 
     owners = {p.page: p for p in plan.pages if p.page in plan.selected_pages and p.role == "data"}
     excluded = {page for issue in partial_issues for page in issue.pages}

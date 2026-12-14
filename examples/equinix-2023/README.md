@@ -5,7 +5,7 @@ The example uses the Consolidated Statements of Operations on PDF page 93
 filed it on February 16, 2024. [Issuer PDF](https://investor.equinix.com/sec-filings/annual-reports/content/0001628280-24-005350/0001628280-24-005350.pdf) · [SEC filing record](https://www.sec.gov/Archives/edgar/data/1101239/000162828024005350/0001628280-24-005350-index.htm)
 
 From the repository root, complete the
-[development setup](../../CONTRIBUTING.md#development-setup) to prepare the
+[development setup](../../docs/CONTRIBUTING.md#development-setup) to prepare the
 project environment, then run the offline check.
 
 ```powershell

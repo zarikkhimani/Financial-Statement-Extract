@@ -5,11 +5,11 @@ from openpyxl import load_workbook
 import pandas as pd
 import pytest
 
-from excel_writer import _write_statement_sheet
-from extractors import select_auto_statement_pages
+from financial_statement_extract.excel_writer import _write_statement_sheet
+from financial_statement_extract.extractors import select_auto_statement_pages
 from financial_statement_extract.balance_layout import BalanceLayoutError, balance_period_grid, recover_pdf_balance_tables
-from models import StatementPage, StatementPagePlan
-from structure import detect_statement_heading_type, split_statement_sections
+from financial_statement_extract.models import StatementPage, StatementPagePlan
+from financial_statement_extract.structure import detect_statement_heading_type, split_statement_sections
 
 
 def example():

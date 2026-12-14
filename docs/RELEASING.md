@@ -41,7 +41,7 @@ git diff --check
 Review the final diff and built wheel/source archive. Confirm required UI assets
 are included and confidential filings, generated workbooks, credentials, logs,
 temporary evidence, and local environments are absent. Review dependency status
-and security-sensitive changes against [SECURITY.md](../SECURITY.md). Record the
+and security-sensitive changes against [SECURITY.md](SECURITY.md). Record the
 scope and results; passing functional tests alone is not a security audit.
 
 ### Clean installation

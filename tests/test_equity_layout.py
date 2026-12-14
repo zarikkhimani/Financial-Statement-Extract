@@ -5,9 +5,9 @@ from openpyxl import load_workbook
 import pandas as pd
 import pytest
 
-from excel_writer import _write_statement_sheet
+from financial_statement_extract.excel_writer import _write_statement_sheet
 from financial_statement_extract.equity_layout import EquityLayoutError, equity_component_grid, recover_pdf_equity_tables
-from models import StatementPage, StatementPagePlan
+from financial_statement_extract.models import StatementPage, StatementPagePlan
 
 
 def example():

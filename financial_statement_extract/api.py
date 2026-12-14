@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from os import PathLike
 from pathlib import Path
 
-from models import ExtractionResult
+from financial_statement_extract.models import ExtractionResult
 from .progress import ProgressReporter
 
 
@@ -42,7 +42,7 @@ def extract_filing(
     Failure raises an exception; neither a saved workbook nor "completed"
     certifies source accuracy. Recovery is not inferred from audit warnings.
     """
-    from pipeline import extract_filing_to_workbook
+    from financial_statement_extract.pipeline import extract_filing_to_workbook
 
     options = {"allow_nonlocal_paths": allow_nonlocal_paths}
     if page_policy != "review":

@@ -4,7 +4,7 @@ import pytest
 
 from financial_statement_extract.detection import detect_statement_plan, fingerprint
 from financial_statement_extract.page_selection import resolve_page_plan
-from models import PageSelectionReviewRequired
+from financial_statement_extract.models import PageSelectionReviewRequired
 
 
 BALANCE = "Balance Sheets\n2026 2025\nCash 100 90\nTotal assets 500 450\nTotal liabilities and equity 500 450"
@@ -125,7 +125,7 @@ def test_parser_hints_preserve_pdf_titles_and_mid_page_boundaries():
 
 
 def test_pipeline_reuses_auto_scan_and_forwards_only_selected_pages(tmp_path, monkeypatch):
-    import pipeline
+    from financial_statement_extract import pipeline
     import financial_statement_extract.pdf_detection as scanner
     source = tmp_path / "filing.pdf"
     source.touch()

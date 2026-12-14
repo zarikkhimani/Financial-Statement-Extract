@@ -1,7 +1,7 @@
 from openpyxl import load_workbook
 
 from financial_statement_extract import extract_filing
-from html_extractor import extract_html_filing
+from financial_statement_extract.html_extractor import extract_html_filing
 
 
 def test_one_period_unknown_title_balance_uses_its_amount_rows(tmp_path):

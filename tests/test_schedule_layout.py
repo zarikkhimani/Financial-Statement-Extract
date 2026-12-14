@@ -6,11 +6,11 @@ import pandas as pd
 import pytest
 import xlsxwriter
 
-import extractors
-from excel_writer import _write_source_grids
+from financial_statement_extract import extractors
+from financial_statement_extract.excel_writer import _write_source_grids
 from financial_statement_extract.schedule_layout import merge_overlapping_schedule_tables, schedule_display_grid
 from financial_statement_extract.table_layout import organize_source_tables, selected_grids
-from models import StatementPage, StatementPagePlan
+from financial_statement_extract.models import StatementPage, StatementPagePlan
 
 
 def grid(name, rows, positions=None, page=8):

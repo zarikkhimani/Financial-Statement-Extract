@@ -5,8 +5,8 @@ import pytest
 
 from financial_statement_extract import schedule_geometry
 from financial_statement_extract.table_layout import organize_source_tables
-from models import StatementPage, StatementPagePlan
-from statements import parse_financial_statements
+from financial_statement_extract.models import StatementPage, StatementPagePlan
+from financial_statement_extract.statements import parse_financial_statements
 
 
 def banded_page(lines, bands, *, header=False):
@@ -59,7 +59,7 @@ def test_banded_schedule_uses_same_columns_for_presentation_and_analysis(monkeyp
 
     import pandas as pd
     from openpyxl import load_workbook
-    from excel_writer import _write_statement_sheet
+    from financial_statement_extract.excel_writer import _write_statement_sheet
 
     frame.attrs["statement_title"] = ""
     book_path = tmp_path / "schedule.xlsx"

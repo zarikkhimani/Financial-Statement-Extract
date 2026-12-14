@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from app import (
+from financial_statement_extract.app import (
     PAGE_WARNING_LIMIT,
     PAGES_HELP_TEXT,
     PAGES_PLACEHOLDER,
@@ -70,7 +70,7 @@ def test_large_manual_pdf_selection_requires_confirmation(monkeypatch):
     from financial_statement_extract.page_selection import build_page_plan
 
     prompts = []
-    monkeypatch.setattr("app.messagebox.askyesnocancel", lambda *args, **kwargs: prompts.append((args, kwargs)) or None)
+    monkeypatch.setattr("financial_statement_extract.app.messagebox.askyesnocancel", lambda *args, **kwargs: prompts.append((args, kwargs)) or None)
 
     app = FinancialExtractorApp.__new__(FinancialExtractorApp)
     app.controller = ExtractionController()
@@ -139,7 +139,7 @@ def test_nonlocal_drop_is_rejected_before_filesystem_probe(monkeypatch):
         raise AssertionError("filesystem was probed")
 
     monkeypatch.setattr(Path, "is_file", unexpected_probe)
-    monkeypatch.setattr("app.messagebox.showerror", lambda *_args: None)
+    monkeypatch.setattr("financial_statement_extract.app.messagebox.showerror", lambda *_args: None)
     app = FinancialExtractorApp.__new__(FinancialExtractorApp)
 
     assert app._set_pdf_path(r"\\server\share\report.pdf") is False

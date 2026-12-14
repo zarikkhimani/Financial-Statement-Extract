@@ -212,7 +212,7 @@ release folder. Run `install_dependencies.bat` there, then `run.bat`.
   during inspection. Screen-reader operation and rendering with a Windows
   contrast theme still need verification.
 - Extraction runs locally. The app has no upload or telemetry integration. It writes filing text literally in Excel. If a workbook name is already in use, the new file gets a numeric suffix.
-- Large or adversarial inputs can consume substantial workstation resources. Default path checks reject network shares, file URL authorities, Windows device namespaces and reserved DOS device names. Keep client data outside Git and use public, synthetic or irreversibly anonymized examples in issues. [Security policy](SECURITY.md)
+- Large or adversarial inputs can consume substantial workstation resources. Default path checks reject network shares, file URL authorities, Windows device namespaces and reserved DOS device names. Keep client data outside Git and use public, synthetic or irreversibly anonymized examples in issues. [Security policy](docs/SECURITY.md)
 
 ## Development
 
@@ -249,13 +249,13 @@ unresolved sections of a partial export require a fresh source review.
 
 </details>
 
-Use `run_ui_review.bat` for live synthetic examples and `run_ui_preview.bat`
+Use `scripts/run_ui_review.bat` for live synthetic examples and `scripts/run_ui_preview.bat`
 for the design preview. [UI review guide](docs/UI_PHASE8.md)
 
 ## Project documentation
 
-- [Changelog](CHANGELOG.md) · [Release readiness](docs/RELEASE_READINESS.md)
-- [Architecture](docs/ARCHITECTURE.md) · [Contributing](CONTRIBUTING.md)
+- [Changelog](docs/CHANGELOG.md) · [Release readiness](docs/RELEASE_READINESS.md)
+- [Architecture](docs/ARCHITECTURE.md) · [Contributing](docs/CONTRIBUTING.md)
 - [Release procedure](docs/RELEASING.md)
 
 ## License

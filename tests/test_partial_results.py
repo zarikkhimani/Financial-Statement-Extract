@@ -5,8 +5,8 @@ from types import SimpleNamespace
 from openpyxl import load_workbook
 import pytest
 
-import pipeline
-from excel_writer import write_extraction_workbook
+from financial_statement_extract import pipeline
+from financial_statement_extract.excel_writer import write_extraction_workbook
 from financial_statement_extract import PartialExtractionIssue, extract_filing
 from financial_statement_extract import cli
 from financial_statement_extract.ui.results import summarize_result

@@ -192,7 +192,7 @@ def test_keyboard_interrupt_preserves_partial_attempt_and_resume_retries(harness
 def test_snapshot_tampering_prevents_resume(harness):
     session, args = harness
     assert runner.main(args + ["--max-new-runs", "1"]) == 3
-    with (session / "source/config.py").open("a") as handle:
+    with (session / "source/financial_statement_extract/config.py").open("a") as handle:
         handle.write("\n# tampered\n")
     assert runner.main(["--session", str(session), "--resume"]) == 2
     assert not attempts(session, FULL)

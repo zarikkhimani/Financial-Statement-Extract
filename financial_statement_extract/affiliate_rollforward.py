@@ -7,7 +7,7 @@ import re
 from financial_statement_extract.detection import affiliate_sections, financial_rows, is_section_boundary
 from financial_statement_extract.schedule_source_rows import _tokens
 from financial_statement_extract.table_layout import selected_grids
-from structure import detect_statement_heading_type, detect_statement_unit_note
+from financial_statement_extract.structure import detect_statement_heading_type, detect_statement_unit_note
 
 KIND = "ScheduleOfInvestments"
 CURRENCY = re.compile(r"[$£€¥]")

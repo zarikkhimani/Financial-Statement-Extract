@@ -103,8 +103,8 @@ def assert_context(sheet, case):
 
 def assert_page_endings(result, case):
     """Do not let a repeated balance on one page cover another page's missing row."""
-    from normalization import parse_numeric_token
-    from statements import _match_desc_first
+    from financial_statement_extract.normalization import parse_numeric_token
+    from financial_statement_extract.statements import _match_desc_first
     tables = result.statements[case["statement_type"]].attrs.get("source_tables", [])
     for page in case["source"]["pages"]:
         expected = [r for r in case["endings"] if r["page"] == page]
@@ -123,8 +123,8 @@ def assert_page_endings(result, case):
 
 
 def assert_selected_endings(result, case):
-    from normalization import parse_numeric_token
-    from statements import _match_desc_first
+    from financial_statement_extract.normalization import parse_numeric_token
+    from financial_statement_extract.statements import _match_desc_first
     from financial_statement_extract.table_layout import selected_grids
     selected = selected_grids(result.raw_table_cells)
     # This contract concerns source-verified endings that at least one reader captured.

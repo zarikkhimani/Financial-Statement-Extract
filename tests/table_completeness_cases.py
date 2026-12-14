@@ -76,8 +76,8 @@ class SnapshotPDF:
 
 
 def replay(case, monkeypatch, directory):
-    import extractors
-    import pipeline
+    from financial_statement_extract import extractors
+    from financial_statement_extract import pipeline
 
     def camelot_read(path, *, pages, flavor, suppress_stdout):
         assert suppress_stdout is True

@@ -7,7 +7,7 @@ import re
 from time import perf_counter
 
 from financial_statement_extract.page_selection import strict_page_numbers
-from normalization import normalize_financial_text, parse_numeric_token
+from financial_statement_extract.normalization import normalize_financial_text, parse_numeric_token
 
 
 NUMBER = re.compile(r"(?<!\w)\d[\d,]*(?:\.\d+)?")

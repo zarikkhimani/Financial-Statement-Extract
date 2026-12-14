@@ -2,7 +2,7 @@ import pytest
 
 from financial_statement_extract.detection import detect_statement_plan
 from financial_statement_extract.pdf_detection import statement_rows_from_plan
-from structure import detect_statement_heading_type, infer_company_name
+from financial_statement_extract.structure import detect_statement_heading_type, infer_company_name
 
 
 @pytest.mark.parametrize(("part", "item"), [

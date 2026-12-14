@@ -7,7 +7,7 @@ from __future__ import annotations
 import re
 from dataclasses import replace
 
-from models import PageSelectionReviewRequired, StatementPage, StatementPagePlan
+from financial_statement_extract.models import PageSelectionReviewRequired, StatementPage, StatementPagePlan
 from financial_statement_extract.detection import page_evidence
 
 MANUAL_REVIEW_LIMIT = 50

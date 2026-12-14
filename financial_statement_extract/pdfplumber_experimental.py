@@ -10,8 +10,8 @@ import re
 
 import pdfplumber
 
-from extractors import parse_page_numbers
-from normalization import SOURCE_NUMBER_BODY, normalize_financial_text, parse_numeric_token
+from financial_statement_extract.extractors import parse_page_numbers
+from financial_statement_extract.normalization import SOURCE_NUMBER_BODY, normalize_financial_text, parse_numeric_token
 
 
 MONTH_DATE = re.compile(
@@ -89,7 +89,7 @@ def extract_tables_pdfplumber_experimental(pdf_path: str | Path, pages_str: str)
                 page = pdf.pages[idx]
                 found = page.find_tables()
                 tables = [table.extract() for table in found]
-                from structure import detect_statement_heading_type
+                from financial_statement_extract.structure import detect_statement_heading_type
                 is_equity = any(detect_statement_heading_type(line) == "StockholdersEquityStatement"
                                 for line in (page.extract_text() or "").splitlines()[:25])
                 if is_equity:

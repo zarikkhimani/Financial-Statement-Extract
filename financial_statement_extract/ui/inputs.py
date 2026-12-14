@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from financial_statement_extract.page_selection import MANUAL_REVIEW_LIMIT
-from path_policy import normalize_path
+from financial_statement_extract.path_policy import normalize_path
 
 HTML_SUFFIXES = {".html", ".htm", ".xhtml"}
 PAGE_WARNING_LIMIT = MANUAL_REVIEW_LIMIT

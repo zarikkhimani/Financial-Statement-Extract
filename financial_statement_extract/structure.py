@@ -3,8 +3,8 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 
-from config import EPS_HEADING, SECTION_HINTS, STATEMENT_TITLES
-from normalization import classify_unit_note, normalize_financial_text
+from financial_statement_extract.config import EPS_HEADING, SECTION_HINTS, STATEMENT_TITLES
+from financial_statement_extract.normalization import classify_unit_note, normalize_financial_text
 
 
 YEAR_RE = re.compile(r"\b(?:19|20)\d{2}\b")

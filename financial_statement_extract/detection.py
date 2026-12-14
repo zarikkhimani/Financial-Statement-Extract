@@ -7,9 +7,9 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, replace
 
-from models import StatementPage, StatementPagePlan
-from normalization import SOURCE_NUMBER_BODY, normalize_financial_text
-from structure import DATE_RE, YEAR_RE, detect_statement_heading_type
+from financial_statement_extract.models import StatementPage, StatementPagePlan
+from financial_statement_extract.normalization import SOURCE_NUMBER_BODY, normalize_financial_text
+from financial_statement_extract.structure import DATE_RE, YEAR_RE, detect_statement_heading_type
 
 CORE = {"IncomeStatement", "BalanceSheet", "CashFlowStatement"}
 NUMBER = rf"(?:[$€£]?\s*\(?[-+\u2212]?{SOURCE_NUMBER_BODY}(?:\s*\))?%?|[\u2014\u2013-])"

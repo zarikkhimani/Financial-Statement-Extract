@@ -13,17 +13,26 @@ PDF / HTML filing
 
 ## Boundaries
 
-- `financial_statement_extract/` is the supported package API and command-line surface.
-- `financial_statement_extract/ui/` owns the desktop interface; `app.py` retains compatibility imports and a launcher.
+The application lives in [financial_statement_extract/](../financial_statement_extract/).
+Import the public API from `financial_statement_extract` or run
+`python -m financial_statement_extract` for the CLI. The application modules
+below are relative to that package.
+
+- `ui/` owns the desktop interface. `app.py` exposes desktop helpers and a launcher.
 - `pipeline.py` orchestrates parsing, metadata, audit checks, and workbook creation.
 - `extractors.py` and `html_extractor.py` adapt third-party PDF and HTML parsers.
 - `normalization.py`, `structure.py`, `statements.py`, and `mapper.py` preserve source semantics while producing structured statement rows.
 - `audit.py` produces consistency checks; it does not silently repair source data.
 - `excel_writer.py` writes presentation worksheets and literal raw extraction grids.
-- `financial_statement_extract/table_layout.py` associates source grids with statements while keeping presentation independent of analytical concept labels. `pdf_layout.py` recovers ruled equity grids using page geometry. The writer preserves table blocks and uses source leaf headers to collapse only equity HTML layout subdivisions.
+- `table_layout.py` associates source grids with statements while keeping presentation independent of analytical concept labels. `pdf_layout.py` recovers ruled equity grids using page geometry. The writer preserves table blocks and uses source leaf headers to collapse only equity HTML layout subdivisions.
 - `path_policy.py` rejects implicit network and Windows device paths before filesystem access.
 
-The current flat implementation modules remain importable for compatibility. New consumers should import only from `financial_statement_extract`; internal modules may change between releases.
+The [compat/](../compat/) folder preserves older top-level imports after
+installation. For example, `import pipeline` loads the same module as
+`from financial_statement_extract import pipeline`.
+New code should use the public API, for example
+`from financial_statement_extract import extract_filing`. Internal modules
+such as `financial_statement_extract.pipeline` may change between releases.
 
 ## Desktop implementation history
 
@@ -42,7 +51,11 @@ and persistence across restarts are not implemented.
 - `ui/inputs.py` contains shared page-selection and drop helpers and guidance text.
 - `ui/theme.py` isolates the existing window defaults, placeholder colors, and `clam` theme selection for the subsequent design-system phase.
 
-Both `python app.py` and `python -m financial_statement_extract.gui` use the same packaged workspace. Existing `app` helper imports remain available; tests and callers can inject a runner with `FinancialExtractorApp(root, runner=...)` or use `ExtractionController(runner=...)` without Tk.
+The repository's `python app.py` launcher opens the same workspace as
+`python -m financial_statement_extract.gui`. Desktop helpers are available
+from `financial_statement_extract.app`.
+Tests and callers can inject a runner with `FinancialExtractorApp(root, runner=...)`
+or use `ExtractionController(runner=...)` without Tk.
 
 Phase 1 retains the current layout, controls, dialogs, summary text, page warning, and close behavior. Closing during extraction still closes immediately and does not provide cancellation. The new state is in memory only; progressive disclosure, stage progress, history, and cross-session persistence are not implemented in this phase.
 
@@ -57,7 +70,7 @@ The existing `apply_theme` remains available for compatibility.
 
 `ui/preview.py` composes the new shell with synthetic data and simulated UI states.
 It does not import the worker controller or pipeline. The preview has a separate
-launcher, `run_ui_preview.bat`, so visual review can happen before live integration.
+launcher, `scripts/run_ui_preview.bat`, so visual review can happen before live integration.
 See [Phase 2 design and review notes](UI_PHASE2.md) for layout behavior and scope.
 
 ## Live contextual setup (UI Phase 3)

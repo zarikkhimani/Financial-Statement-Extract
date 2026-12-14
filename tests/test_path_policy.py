@@ -2,8 +2,8 @@ from pathlib import Path
 
 import pytest
 
-from path_policy import normalize_path
-from pipeline import extract_filing_to_workbook
+from financial_statement_extract.path_policy import normalize_path
+from financial_statement_extract.pipeline import extract_filing_to_workbook
 
 
 def test_local_paths_and_local_file_urls_remain_supported(tmp_path):

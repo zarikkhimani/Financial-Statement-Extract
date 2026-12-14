@@ -27,7 +27,7 @@ def test_missing_optional_dependency_fails_with_installation_guidance(monkeypatc
 
 def test_optional_comparison_is_forwarded_only_when_requested(monkeypatch):
     from types import SimpleNamespace
-    import pipeline
+    from financial_statement_extract import pipeline
     from financial_statement_extract import extract_filing
     from financial_statement_extract.cli import main
 

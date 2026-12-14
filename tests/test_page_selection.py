@@ -5,7 +5,7 @@ import pytest
 from financial_statement_extract.page_selection import (
     MANUAL_REVIEW_LIMIT, build_page_plan, resolve_page_plan, strict_page_numbers,
 )
-from models import PageSelectionReviewRequired
+from financial_statement_extract.models import PageSelectionReviewRequired
 from pdf_fixture import write_text_pdf
 
 
@@ -86,7 +86,7 @@ def test_empty_suggestion_fails_clearly():
 
 
 def test_pipeline_pauses_before_expensive_extraction(tmp_path, monkeypatch):
-    import pipeline
+    from financial_statement_extract import pipeline
 
     source = tmp_path / "filing.pdf"
     source.touch()
@@ -108,7 +108,7 @@ def test_pipeline_pauses_before_expensive_extraction(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("policy, expected", [("exact", "1-13"), ("suggested", "1-12")])
 def test_pipeline_sends_only_resolved_pages_to_tables(tmp_path, monkeypatch, policy, expected):
-    import pipeline
+    from financial_statement_extract import pipeline
 
     source = tmp_path / "filing.pdf"
     source.touch()
@@ -192,7 +192,7 @@ def test_real_pdf_text_and_table_engines_complete_with_page_plan(tmp_path):
     # Windows runtime their shared-process order can cause Tcl file-open errors.
     completed = subprocess.run([sys.executable, "-c", """
 import sys
-from pipeline import extract_pdf_to_workbook
+from financial_statement_extract.pipeline import extract_pdf_to_workbook
 from financial_statement_extract.progress import ExtractionStage as Stage
 from openpyxl import load_workbook
 from pandas.testing import assert_frame_equal

@@ -9,7 +9,7 @@ from time import perf_counter
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from pipeline import extract_filing_to_workbook  # noqa: E402
+from financial_statement_extract.pipeline import extract_filing_to_workbook  # noqa: E402
 
 
 def main():

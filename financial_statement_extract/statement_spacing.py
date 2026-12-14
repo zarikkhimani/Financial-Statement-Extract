@@ -11,12 +11,12 @@ from types import SimpleNamespace
 
 import pdfplumber
 
-from config import STATEMENT_TITLES
+from financial_statement_extract.config import STATEMENT_TITLES
 from financial_statement_extract.table_layout import grid_has_data
-from models import PartialExtractionIssue, StatementPagePlan
-from normalization import normalize_financial_text, parse_numeric_token
-from statements import _is_non_data_header
-from structure import DATE_RE, detect_statement_heading_type, normalize_title
+from financial_statement_extract.models import PartialExtractionIssue, StatementPagePlan
+from financial_statement_extract.normalization import normalize_financial_text, parse_numeric_token
+from financial_statement_extract.statements import _is_non_data_header
+from financial_statement_extract.structure import DATE_RE, detect_statement_heading_type, normalize_title
 
 
 STATEMENT_NAMES = {

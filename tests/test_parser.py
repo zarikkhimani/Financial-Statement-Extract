@@ -1,4 +1,4 @@
-from statements import parse_financial_statements
+from financial_statement_extract.statements import parse_financial_statements
 
 
 def test_wrapped_weighted_average_share_label_stays_with_its_figures():

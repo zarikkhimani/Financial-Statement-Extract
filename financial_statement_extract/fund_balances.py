@@ -6,8 +6,8 @@ from datetime import date, timedelta
 from itertools import groupby
 import re
 
-from config import PARTNERS_CAPITAL_RULES
-from structure import DATE_RE, MONTH_RE, detect_statement_heading_type
+from financial_statement_extract.config import PARTNERS_CAPITAL_RULES
+from financial_statement_extract.structure import DATE_RE, MONTH_RE, detect_statement_heading_type
 
 
 _BALANCE = re.compile(rf"^(?:total )?net assets (?:as of|at)\s+(?={MONTH_RE}\s|\d)", re.I)

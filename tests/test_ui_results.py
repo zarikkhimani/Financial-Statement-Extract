@@ -7,7 +7,7 @@ import pytest
 
 from financial_statement_extract.ui.file_actions import open_result_path
 from financial_statement_extract.ui.results import recovery_hint, summarize_result
-from models import ExtractionResult
+from financial_statement_extract.models import ExtractionResult
 
 
 class Frame:

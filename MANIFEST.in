@@ -1,6 +1,6 @@
-include AGENTS.md CHANGELOG.md CONTRIBUTING.md SECURITY.md
-include requirements.txt requirements-dev.txt regression-reference.json .github/workflows/ci.yml
-include install_dependencies.bat run.bat run_ui_preview.bat run_ui_review.bat
+include AGENTS.md app.py
+include requirements.txt requirements-dev.txt tests/regression-reference.json .github/workflows/ci.yml
+include install_dependencies.bat run.bat scripts/run_ui_preview.bat scripts/run_ui_review.bat
 recursive-include docs *.md
 recursive-include scripts *.py
 include scripts/tape_exporter/README.md scripts/tape_exporter/eagle-point-q1-2026.patch

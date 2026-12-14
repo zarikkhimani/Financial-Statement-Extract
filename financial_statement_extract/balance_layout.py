@@ -7,8 +7,8 @@ import re
 import pandas as pd
 import pdfplumber
 
-from normalization import parse_numeric_token
-from structure import DATE_RE, detect_statement_unit_note, infer_company_name
+from financial_statement_extract.normalization import parse_numeric_token
+from financial_statement_extract.structure import DATE_RE, detect_statement_unit_note, infer_company_name
 from financial_statement_extract.table_layout import SINGLE_NUMBER
 
 

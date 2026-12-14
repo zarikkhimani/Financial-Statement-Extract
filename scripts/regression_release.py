@@ -23,6 +23,8 @@ if str(ROOT) not in sys.path:
 from scripts import regression_gate as gate  # noqa: E402
 from scripts import regression_runner as runner  # noqa: E402
 
+DEFAULT_REFERENCE = "tests/regression-reference.json"
+
 
 def require(condition, message):
     if not condition:
@@ -175,12 +177,15 @@ def smoke_wheel(output):
     require(len(wheels) == 1, "Build must produce one wheel")
     wheel = wheels[0]
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    modules = {name.replace(".", "/") + ".py" for name in project["tool"]["setuptools"]["py-modules"]}
+    setuptools = project["tool"]["setuptools"]
+    module_dir = ROOT / setuptools.get("package-dir", {}).get("", ".")
+    sources = {name + ".py": module_dir / (name + ".py") for name in setuptools["py-modules"]}
+    sources.update({p.relative_to(ROOT).as_posix(): p for p in runner.source_files()
+                    if p.is_relative_to(ROOT / "financial_statement_extract") and p.suffix == ".py"})
     with ZipFile(wheel) as archive:
-        for path in runner.source_files():
-            relative = path.relative_to(ROOT).as_posix()
-            if relative in modules or (relative.startswith("financial_statement_extract/") and path.suffix == ".py"):
-                require(archive.read(relative) == path.read_bytes(), f"Built wheel differs from tested code: {relative}")
+        for relative, path in sources.items():
+            require(relative in archive.namelist() and archive.read(relative) == path.read_bytes(),
+                    f"Built wheel differs from tested code: {relative}")
     code = (f"import sys; sys.path.insert(0, {str(wheel)!r}); import financial_statement_extract as package; "
             f"assert package.__file__.startswith({str(wheel)!r}); "
             "from financial_statement_extract.cli import main; main(['--help'])")
@@ -358,7 +363,8 @@ def main(argv=None):
     parser.add_argument("command", choices=("run", "check"))
     parser.add_argument("--session", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--reference", type=Path, default=ROOT / "regression-reference.json")
+    parser.add_argument("--reference", type=Path, default=ROOT / DEFAULT_REFERENCE,
+                        help=f"Trusted collection reference (default: {DEFAULT_REFERENCE})")
     parser.add_argument("--decisions", type=Path)
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--resume", action="store_true")

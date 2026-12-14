@@ -7,7 +7,7 @@ from pathlib import Path
 import camelot
 import pdfplumber
 
-from normalization import normalize_financial_text, parse_numeric_token
+from financial_statement_extract.normalization import normalize_financial_text, parse_numeric_token
 
 logger = logging.getLogger(__name__)
 
@@ -261,7 +261,7 @@ def extract_tables_pdfplumber(pdf_path: str | Path, pages_str: str) -> tuple[lis
                 page = pdf.pages[idx]
                 found = page.find_tables()
                 tables = [table.extract() for table in found]
-                from structure import detect_statement_heading_type
+                from financial_statement_extract.structure import detect_statement_heading_type
                 is_equity = any(detect_statement_heading_type(line) == "StockholdersEquityStatement"
                                 for line in (page.extract_text() or "").splitlines()[:25])
                 if is_equity:

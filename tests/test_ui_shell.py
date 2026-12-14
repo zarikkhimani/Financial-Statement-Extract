@@ -123,7 +123,7 @@ def test_preview_edits_and_simulation_do_not_load_extraction_stack():
             "r=tk.Tk(); r.withdraw(); a=PreviewApp(r, scenario='Ready'); "
             "a.shell.primary_button.invoke(); assert a.scenario.get() == 'Running'; "
             "r.after(2100, r.quit); r.mainloop(); assert a.scenario.get() == 'Completed'; "
-            "assert not {'pipeline', 'pandas', 'pdfplumber', 'camelot'} & sys.modules.keys(); a.close()"
+            "assert not {'financial_statement_extract.pipeline', 'pandas', 'pdfplumber', 'camelot'} & sys.modules.keys(); a.close()"
         )], capture_output=True, text=True, timeout=15,
     )
     assert completed.returncode == 0, completed.stderr

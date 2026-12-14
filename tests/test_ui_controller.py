@@ -78,7 +78,7 @@ def test_ui_entry_points_keep_extraction_stack_lazy():
             "from financial_statement_extract.ui.workspace import FinancialExtractorApp, main; "
             "assert app.main is gui.main is main; "
             "assert app.FinancialExtractorApp is FinancialExtractorApp; "
-            "assert not {'pipeline', 'pandas', 'pdfplumber', 'camelot'} & sys.modules.keys()"
+            "assert not {'financial_statement_extract.pipeline', 'pandas', 'pdfplumber', 'camelot'} & sys.modules.keys()"
         )],
         capture_output=True, text=True, timeout=20,
     )
@@ -128,7 +128,7 @@ def test_review_resume_keeps_progress_bound_to_its_request(tmp_path):
     from dataclasses import replace
     from financial_statement_extract.page_selection import build_page_plan
     from financial_statement_extract.progress import ExtractionStage, ProgressEvent
-    from models import PageSelectionReviewRequired
+    from financial_statement_extract.models import PageSelectionReviewRequired
 
     plan = build_page_plan("sample.pdf", [], list(range(1, 14)), "manual")
     def runner(*args, progress, page_policy="review"):

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from bisect import bisect_right
 
-from normalization import parse_numeric_token
+from financial_statement_extract.normalization import parse_numeric_token
 
 
 def equity_grid(page, tables) -> list[list[str]] | None:

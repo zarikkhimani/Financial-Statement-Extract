@@ -13,8 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from financial_statement_extract import extract_filing  # noqa: E402
 from financial_statement_extract.page_selection import strict_page_numbers  # noqa: E402
 from financial_statement_extract.pymupdf_comparison import require_pymupdf  # noqa: E402
-from extractors import extract_page_text_pdfplumber  # noqa: E402
-from normalization import normalize_financial_text  # noqa: E402
+from financial_statement_extract.extractors import extract_page_text_pdfplumber  # noqa: E402
+from financial_statement_extract.normalization import normalize_financial_text  # noqa: E402
 
 
 def benchmark_text(source: Path, pages: str) -> dict:

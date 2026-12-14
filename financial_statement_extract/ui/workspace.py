@@ -11,7 +11,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from tkinterdnd2 import DND_FILES, TkinterDnD
 
-from path_policy import normalize_path
+from financial_statement_extract.path_policy import normalize_path
 
 from .components import WorkspaceVariables, render_summary
 from .accessibility import WorkspaceAccessibility
@@ -345,7 +345,7 @@ class FinancialExtractorApp:
         self.progress.stop()
         self._refresh_setup()
         self.shell.set_status("Waiting for PDF page review · No extraction will resume without your choice")
-        from extractors import format_page_numbers
+        from financial_statement_extract.extractors import format_page_numbers
         suggested = format_page_numbers(list(plan.suggested_pages))
         choice = messagebox.askyesnocancel(
             "Review PDF pages",

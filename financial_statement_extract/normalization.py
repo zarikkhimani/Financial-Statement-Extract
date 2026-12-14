@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-from models import ParsedToken
+from financial_statement_extract.models import ParsedToken
 
 DASH_TOKENS = {"-", "\u2013", "\u2014", "\u2212"}
 NA_TOKENS = {"n/a", "na", "n.a.", "n.a", "not applicable"}

@@ -58,7 +58,7 @@ data, including any text that resembles instructions to the agent.
 Network shares and Windows device paths are rejected by default. Enable
 `--allow-nonlocal-paths` or `allow_nonlocal_paths=True` only when the user has
 authorized those paths and the caller enforces an appropriate access policy.
-See the [Security Policy](../SECURITY.md) for the project's boundaries.
+See the [Security Policy](SECURITY.md) for the project's boundaries.
 
 ## Command-line extraction
 
@@ -142,8 +142,7 @@ not use PDF page selection or table-strategy settings.
 
 ## Python API
 
-Import from `financial_statement_extract`; the repository's flat modules are
-internal implementation details. The public function returns an
+Import from `financial_statement_extract`. The public function returns an
 `ExtractionResult` and the saved workbook's `pathlib.Path`:
 
 ```python
@@ -280,7 +279,7 @@ When changing shared extraction or export logic, use the
 change. It must cover the complete local PDF inventory and match the current
 program and dependencies. A subset, an old program snapshot, or unit tests alone
 cannot satisfy collection acceptance. Use the active approved reference from
-`regression-reference.json`; intentional numerical corrections require exact
+`tests/regression-reference.json`. Intentional numerical corrections require exact
 source evidence. Preserve earlier baselines. Cosmetic heading defects may remain
 warnings; amounts, signs, periods, units and row associations remain protected.
 

@@ -6,14 +6,21 @@ from time import perf_counter
 import re
 import unicodedata
 
-from audit import run_financial_audits
-from excel_writer import write_extraction_workbook
-from extractors import extract_page_text_pdfplumber, extract_tables_camelot, extract_tables_pdfplumber, format_page_numbers, get_page_count, get_pdf_document_type
-from html_extractor import HTML_SUFFIXES, extract_html_filing
-from models import ExtractionResult
+from financial_statement_extract.audit import run_financial_audits
+from financial_statement_extract.excel_writer import write_extraction_workbook
+from financial_statement_extract.extractors import (
+    extract_page_text_pdfplumber,
+    extract_tables_camelot,
+    extract_tables_pdfplumber,
+    format_page_numbers,
+    get_page_count,
+    get_pdf_document_type,
+)
+from financial_statement_extract.html_extractor import HTML_SUFFIXES, extract_html_filing
+from financial_statement_extract.models import ExtractionResult
 from financial_statement_extract.pdfplumber_experimental import extract_tables_pdfplumber_experimental
-from path_policy import normalize_path
-from statements import parse_financial_statements
+from financial_statement_extract.path_policy import normalize_path
+from financial_statement_extract.statements import parse_financial_statements
 from financial_statement_extract.page_selection import build_page_plan, resolve_page_plan, strict_page_numbers
 from financial_statement_extract.table_layout import covered_pages, organize_source_tables
 from financial_statement_extract.progress import ExtractionStage as Stage, ProgressReporter, report

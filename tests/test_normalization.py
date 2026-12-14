@@ -1,6 +1,6 @@
 import pytest
 
-from normalization import classify_unit_note, parse_numeric_token
+from financial_statement_extract.normalization import classify_unit_note, parse_numeric_token
 
 
 def test_parentheses_are_negative():

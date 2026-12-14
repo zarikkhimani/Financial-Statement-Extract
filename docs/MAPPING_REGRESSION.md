@@ -6,7 +6,7 @@ eight accounting mappings against printed amounts for three years.
 [Run the public example](../examples/equinix-2023/README.md)
 
 The private comparison uses the collection reference in
-`regression-reference.json`. The workbook comparison checks the saved cells.
+`tests/regression-reference.json`. The workbook comparison checks the saved cells.
 A second comparison checks the source label, concept ID, relationship,
 confidence, section context, unit and value for each parsed period entry.
 Core and full selections can cover the same source row.

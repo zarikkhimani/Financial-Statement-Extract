@@ -6,8 +6,8 @@ import pandas as pd
 import pytest
 from openpyxl import load_workbook
 
-from excel_writer import write_extraction_workbook
-from models import ExtractionResult
+from financial_statement_extract.excel_writer import write_extraction_workbook
+from financial_statement_extract.models import ExtractionResult
 from financial_statement_extract.ui.results import summarize_result
 from financial_statement_extract.workbook_validation import (
     BALANCE_COMPLETENESS, audit_balance_completeness, audit_selected_page_coverage,

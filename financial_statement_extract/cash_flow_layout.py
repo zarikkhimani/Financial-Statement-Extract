@@ -12,10 +12,10 @@ import re
 
 import pdfplumber
 
-from normalization import normalize_financial_text, parse_numeric_token
+from financial_statement_extract.normalization import normalize_financial_text, parse_numeric_token
 from financial_statement_extract.detection import is_section_boundary
-from statements import VALUE_TOKEN, _is_structural_header, _match_desc_first
-from structure import DATE_RE, detect_period_labels, detect_statement_unit_note
+from financial_statement_extract.statements import VALUE_TOKEN, _is_structural_header, _match_desc_first
+from financial_statement_extract.structure import DATE_RE, detect_period_labels, detect_statement_unit_note
 
 
 class CashFlowLayoutError(ValueError):

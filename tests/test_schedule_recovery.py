@@ -4,7 +4,7 @@ from copy import deepcopy
 from openpyxl import load_workbook
 import pytest
 
-import pipeline
+from financial_statement_extract import pipeline
 from financial_statement_extract import cli, extract_filing
 from financial_statement_extract import schedule_layout as layout
 from financial_statement_extract.table_layout import organize_source_tables

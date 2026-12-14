@@ -4,7 +4,7 @@
 
 FinExtract can now save the usable statements from a partially recovered PDF
 and identify which pages still need review. The Windows setup uses a patched
-Python runtime. See [release readiness](docs/RELEASE_READINESS.md) for the
+Python runtime. See [release readiness](RELEASE_READINESS.md) for the
 tested filings and remaining checks.
 
 ### Added
@@ -73,7 +73,7 @@ tested filings and remaining checks.
 ### Compatibility
 
 - Windows installation and CI target Python 3.14.10 x64. Other eligible Python
-  lines must meet the patch minimums in [installation](docs/INSTALLATION.md).
+  lines must meet the patch minimums in [installation](INSTALLATION.md).
   Existing environments with an older interpreter must be recreated.
 - Drag and drop now requires `tkinterdnd2>=0.7.0` for Tcl/Tk 9 compatibility.
 - CLI callers must handle partial-output exit code `3` and review the saved
@@ -84,7 +84,7 @@ tested filings and remaining checks.
 - The December 3 installation validation passed 1,147 tests and representative
   PDF, HTML and desktop error-recovery checks. The full 217-selection collection
   was not rerun for this candidate; hosted CI and remaining security follow-ups
-  are recorded in [release readiness](docs/RELEASE_READINESS.md).
+  are recorded in [release readiness](RELEASE_READINESS.md).
 - Unsupported layouts and coverage warnings remain. Successful comparisons
   for selected pages do not establish completeness for other filings.
 - Windows accessibility inspection found that the source and output fields and

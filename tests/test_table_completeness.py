@@ -9,8 +9,8 @@ from openpyxl import Workbook, load_workbook
 import pandas as pd
 import pytest
 
-from excel_writer import write_extraction_workbook
-from models import ExtractionResult, StatementPage, StatementPagePlan
+from financial_statement_extract.excel_writer import write_extraction_workbook
+from financial_statement_extract.models import ExtractionResult, StatementPage, StatementPagePlan
 from table_completeness_cases import CASES, CONTROLS, replay
 from table_completeness_contract import (CompletenessContractError, assert_context, assert_page_endings,
                                          assert_rows, assert_selected_endings)

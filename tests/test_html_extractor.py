@@ -1,7 +1,7 @@
 from openpyxl import load_workbook
 
-from html_extractor import extract_html_filing
-from pipeline import extract_filing_to_workbook
+from financial_statement_extract.html_extractor import extract_html_filing
+from financial_statement_extract.pipeline import extract_filing_to_workbook
 
 
 SEC_HTML = """<!doctype html>

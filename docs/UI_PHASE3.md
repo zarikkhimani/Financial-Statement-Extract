@@ -2,7 +2,7 @@
 
 Run `run.bat` to review the integrated workspace. This phase connects the Phase 2
 shell to real extraction; it does not change parsing, accounting rules, or workbook
-generation. The separate `run_ui_preview.bat` remains a synthetic design preview.
+generation. The separate `scripts/run_ui_preview.bat` remains a synthetic design preview.
 
 ## Delivered behavior
 

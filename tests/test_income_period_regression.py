@@ -7,9 +7,9 @@ from openpyxl import load_workbook
 import pandas as pd
 import pytest
 
-from excel_writer import write_extraction_workbook
-from models import ExtractionResult
-from statements import parse_financial_statements
+from financial_statement_extract.excel_writer import write_extraction_workbook
+from financial_statement_extract.models import ExtractionResult
+from financial_statement_extract.statements import parse_financial_statements
 from income_period_cases import CASES
 from income_period_controls import PARSER_CONTROLS, WRITER_CONTROLS
 

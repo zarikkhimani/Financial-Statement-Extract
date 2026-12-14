@@ -3,9 +3,9 @@ from __future__ import annotations
 import re
 from difflib import SequenceMatcher
 
-from config import EPS_MEASURE, RULES_BY_STATEMENT, ConceptRule
-from models import MappingResult
-from normalization import normalize_financial_text
+from financial_statement_extract.config import EPS_MEASURE, RULES_BY_STATEMENT, ConceptRule
+from financial_statement_extract.models import MappingResult
+from financial_statement_extract.normalization import normalize_financial_text
 
 
 _EPS_BASIS = r"(?:basic and diluted|basic|diluted)"

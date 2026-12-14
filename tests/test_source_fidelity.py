@@ -1,11 +1,11 @@
 from openpyxl import load_workbook
 import pandas as pd
 
-from audit import _period_columns, _series_value
-from excel_writer import write_extraction_workbook
-from mapper import map_concept
-from pipeline import parse_text_to_result
-from structure import detect_schedule_value_headers
+from financial_statement_extract.audit import _period_columns, _series_value
+from financial_statement_extract.excel_writer import write_extraction_workbook
+from financial_statement_extract.mapper import map_concept
+from financial_statement_extract.pipeline import parse_text_to_result
+from financial_statement_extract.structure import detect_schedule_value_headers
 
 
 def test_investment_company_result_is_related_not_a_corporate_synonym():

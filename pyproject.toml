@@ -63,9 +63,11 @@ financial-extract-gui = "financial_statement_extract.gui:main"
 Documentation = "https://github.com/zarikkhimani/Financial-Statement-Extract#readme"
 Repository = "https://github.com/zarikkhimani/Financial-Statement-Extract"
 Issues = "https://github.com/zarikkhimani/Financial-Statement-Extract/issues"
-Changelog = "https://github.com/zarikkhimani/Financial-Statement-Extract/blob/main/CHANGELOG.md"
+Changelog = "https://github.com/zarikkhimani/Financial-Statement-Extract/blob/main/docs/CHANGELOG.md"
 
 [tool.setuptools]
+# Install the legacy import aliases alongside the package.
+package-dir = {"" = "compat", financial_statement_extract = "financial_statement_extract"}
 py-modules = [
     "app",
     "audit",
@@ -84,7 +86,8 @@ py-modules = [
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["financial_statement_extract*"]
+include = ["financial_statement_extract", "financial_statement_extract.*"]
+exclude = ["build.*", "tmp.*", "output.*", "outputs.*"]
 
 [tool.setuptools.package-data]
 financial_statement_extract = ["py.typed", "assets/*.png", "assets/*.ico"]

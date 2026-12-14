@@ -8,10 +8,10 @@ import re
 import pdfplumber
 import pandas as pd
 
-from normalization import parse_numeric_token
-from statements import VALUE_TOKEN, _match_desc_first
+from financial_statement_extract.normalization import parse_numeric_token
+from financial_statement_extract.statements import VALUE_TOKEN, _match_desc_first
 from financial_statement_extract.detection import is_section_boundary
-from structure import detect_statement_unit_note, infer_company_name
+from financial_statement_extract.structure import detect_statement_unit_note, infer_company_name
 from financial_statement_extract.table_layout import SINGLE_NUMBER
 
 

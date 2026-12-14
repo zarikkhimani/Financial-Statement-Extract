@@ -1,4 +1,4 @@
-from extractors import format_page_numbers, select_auto_statement_pages
+from financial_statement_extract.extractors import format_page_numbers, select_auto_statement_pages
 
 
 def test_auto_pages_find_core_statements_and_cash_flow_continuation():

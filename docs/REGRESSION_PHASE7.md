@@ -10,7 +10,7 @@ checks, per-filing outcomes, baseline promotion and rollback control. The new
 approved baseline retains the source-reviewed Phase 6 corrections; all earlier
 baselines remain unchanged. Production extraction logic is unchanged in Phase 7.
 
-The current numeric reference is pinned by `regression-reference.json`.
+The current numeric reference is pinned by `tests/regression-reference.json`.
 Its artifacts and the private source library remain local. Known failures and
 input exceptions remain visible. This phase accepts the extractor for the
 collection workflow; it does not publish a release or certify universal accuracy.

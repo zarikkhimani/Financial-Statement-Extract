@@ -9,8 +9,8 @@ import pdfplumber
 
 from financial_statement_extract.equity_layout import _lines
 from financial_statement_extract.table_layout import SINGLE_NUMBER
-from normalization import parse_numeric_token
-from structure import DATE_RE, detect_statement_unit_note, infer_company_name
+from financial_statement_extract.normalization import parse_numeric_token
+from financial_statement_extract.structure import DATE_RE, detect_statement_unit_note, infer_company_name
 
 KIND = "ScheduleOfInvestments"
 LEAF_HEADER = "investment asset geography fair value net assets"

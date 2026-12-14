@@ -7,7 +7,7 @@ import re
 
 import pandas as pd
 
-from normalization import parse_numeric_token
+from financial_statement_extract.normalization import parse_numeric_token
 from financial_statement_extract.table_layout import SINGLE_NUMBER
 
 
@@ -331,7 +331,7 @@ def audit_selected_page_coverage(result, *, balance_text_rows=None, recovered_co
 
 def audit_text_row_coverage(result, frame, kind, page):
     """Compare source line vectors, preserving multiplicity; never certify a page."""
-    from statements import _match_desc_first
+    from financial_statement_extract.statements import _match_desc_first
     tables = [t for t in recovered_tables(frame, kind) if t.get('source_page') == page]
     actual = []
     widths = set()
@@ -379,8 +379,8 @@ def audit_text_row_coverage(result, frame, kind, page):
 
 
 def audit_source_cross_statement(statements):
-    from audit import _series_value
-    from structure import DATE_RE
+    from financial_statement_extract.audit import _series_value
+    from financial_statement_extract.structure import DATE_RE
     checks = []
     cash = statements.get('CashFlowStatement')
     balance = statements.get('BalanceSheet')

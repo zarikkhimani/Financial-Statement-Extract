@@ -5,7 +5,7 @@ from copy import deepcopy
 import math
 import re
 
-from models import PartialExtractionIssue
+from financial_statement_extract.models import PartialExtractionIssue
 
 
 class ScheduleOverlapConflict(ValueError):

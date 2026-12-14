@@ -1,8 +1,8 @@
 import pandas as pd
 import pytest
 
-from audit import run_financial_audits
-from pipeline import parse_text_to_result
+from financial_statement_extract.audit import run_financial_audits
+from financial_statement_extract.pipeline import parse_text_to_result
 
 
 def _df(rows):

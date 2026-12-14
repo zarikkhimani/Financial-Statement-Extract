@@ -2,7 +2,7 @@
 
 import os
 
-from path_policy import normalize_path
+from financial_statement_extract.path_policy import normalize_path
 
 
 def open_result_path(path, *, folder=False):

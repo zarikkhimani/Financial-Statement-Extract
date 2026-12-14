@@ -131,7 +131,7 @@ def test_ruled_pdf_supplies_the_suffix_and_cell_positions(tmp_path, monkeypatch)
     # Exercise the public export with a deliberately truncated primary table.
     # The PDF, page text, second reader, completeness audit and Excel writer are real.
     from financial_statement_extract import balance_layout, extract_filing
-    import pipeline
+    from financial_statement_extract import pipeline
     primary = [dict(table_id="primary", source_page=1, selected=True, flavor="stream",
                     source_title="CONSOLIDATED BALANCE SHEETS", statement_type_hint="BalanceSheet",
                     row_index=i, column_index=j, raw_text=value)

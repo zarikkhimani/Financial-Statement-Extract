@@ -6,11 +6,11 @@ from pathlib import Path
 
 from bs4 import BeautifulSoup, Tag, XMLParsedAsHTMLWarning
 
-from config import STATEMENT_TITLES
+from financial_statement_extract.config import STATEMENT_TITLES
 from financial_statement_extract.fund_balances import is_fund_line_item
 from financial_statement_extract.html_periods import period_layouts, physical_rows
-from normalization import normalize_financial_text, parse_numeric_token
-from structure import detect_statement_heading_type
+from financial_statement_extract.normalization import normalize_financial_text, parse_numeric_token
+from financial_statement_extract.structure import detect_statement_heading_type
 
 
 HTML_SUFFIXES = {".html", ".htm", ".xhtml"}

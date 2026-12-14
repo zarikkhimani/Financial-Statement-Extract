@@ -6,10 +6,10 @@ from openpyxl import load_workbook
 from pandas.testing import assert_frame_equal
 import pytest
 
-import pipeline
+from financial_statement_extract import pipeline
 from financial_statement_extract import extract_filing
 from financial_statement_extract.progress import ExtractionStage as Stage, ProgressEvent, report
-from models import PageSelectionReviewRequired
+from financial_statement_extract.models import PageSelectionReviewRequired
 
 
 HTML = """<html><body><h2>Income Statements</h2><table>
